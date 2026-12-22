@@ -55,4 +55,5 @@ private:
     Tool m_lastDrawTool = Tool::Pen;
     bool m_slideshow = false;
     quintptr m_showHwnd = 0;    // 当前 PowerPoint 放映窗口句柄
+    qint64 m_lastSlideInfoMs = 0; // 最近一次 COM 成功读到页码的时间（放映检测的准绳）
 };

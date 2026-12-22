@@ -381,10 +381,38 @@ void MainWindow::raiseTopmost(QWidget *w) {
 #endif
 }
 
+#ifdef Q_OS_WIN
+// 注入按键前把键盘焦点交还放映窗口。画笔落在批注层后批注层会成为前台窗口
+// （批注层的 Esc/Ctrl+Z 快捷键依赖焦点，故不加 NOACTIVATE），此时 keybd_event
+// 注入的翻页/退出按键会全部落进批注层而不是 PowerPoint（23:49 实测翻页失效的根因）。
+// 我们是前台进程，允许直接把前台移交给放映窗口；前台是其他应用时不越权抢夺
+static void forceForeground(HWND hwnd) {
+    if (!hwnd) return;
+    if (GetForegroundWindow() == hwnd) return;
+    DWORD fgPid = 0;
+    const DWORD fgThread = GetWindowThreadProcessId(GetForegroundWindow(), &fgPid);
+    if (GetForegroundWindow() && fgPid != GetCurrentProcessId()) {
+        debugLogMain("forceForeground: foreground belongs to another app, skip");
+        return;
+    }
+    AttachThreadInput(GetCurrentThreadId(), fgThread, TRUE);
+    SetForegroundWindow(hwnd);
+    AttachThreadInput(GetCurrentThreadId(), fgThread, FALSE);
+    if (GetForegroundWindow() != hwnd)
+        debugLogMain("forceForeground: SetForegroundWindow failed");
+}
+#endif
+
 void MainWindow::checkSlideshow() {
 #ifdef Q_OS_WIN
     m_showHwnd = findSlideshowWindow();
-    const bool present = m_showHwnd != 0;
+    bool present = m_showHwnd != 0;
+    // COM 准绳：放映中 PowerPoint 失焦瞬间可能隐藏 screen class 窗口导致枚举漏检，
+    // 漏检若按"放映结束"处理会清空墨迹桶并收起批注栏（墨迹丢失事故）。
+    // 只要 2 秒内 COM 还成功读到过页码，就认定放映仍在
+    if (!present && m_slideshow && m_lastSlideInfoMs > 0
+        && QDateTime::currentMSecsSinceEpoch() - m_lastSlideInfoMs < 2000)
+        present = true;
     // 防抖：检测结果需连续 2 个周期（约 2 秒）一致才切换放映模式。
     // 真机 PowerPoint 退出时窗口关闭有延迟、开启瞬间可能有闪烁，
     // 不加防抖会导致翻页条/批注栏随检测来回闪现，甚至卡在"翻页条挂着但工具栏收起"的死状态
@@ -434,6 +462,7 @@ quintptr MainWindow::findSlideshowWindow() {
 }
 
 void MainWindow::onSlideInfo(int cur, int total) {
+    m_lastSlideInfoMs = QDateTime::currentMSecsSinceEpoch(); // 放映检测准绳：COM 刚读到页码
     if (!m_slideshow || !m_toolbar) return;
     m_toolbar->setPageInfo(cur, total);
     // 按页墨迹：页码变化时切换墨迹桶（旧页墨迹入库，新页墨迹重现）
@@ -442,7 +471,10 @@ void MainWindow::onSlideInfo(int cur, int total) {
 }
 
 void MainWindow::exitSlideshow() {
-    // 真机 PowerPoint 不处理 PostMessage 投递的 Esc（实测没退出去）：改用真实按键注入
+#ifdef Q_OS_WIN
+    // 真机 PowerPoint 不处理 PostMessage 投递的 Esc（实测没退出去）：改用真实按键注入。
+    // 同 flipSlide：批注层持有焦点时 Esc 会落进批注层，注入前先把前台交还放映窗口
+    forceForeground(reinterpret_cast<HWND>(findSlideshowWindow()));
     keybd_event(VK_ESCAPE, 0, 0, 0);
     keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
     debugLogMain("exitSlideshow: sent ESC");
@@ -451,11 +483,13 @@ void MainWindow::exitSlideshow() {
         QTimer::singleShot(i == 1 ? 600 : 1400, this, [this] {
             if (m_slideshow) return;                 // 已重新进入放映模式则不再补发
             if (findSlideshowWindow() == 0) return;  // 放映窗口已关闭
+            forceForeground(reinterpret_cast<HWND>(findSlideshowWindow()));
             keybd_event(VK_ESCAPE, 0, 0, 0);
             keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
             debugLogMain("exitSlideshow: retry ESC");
         });
     }
+#endif
     m_showHwnd = 0;
     m_slideshow = false;
     m_debounceCount = 0;
@@ -467,12 +501,16 @@ void MainWindow::exitSlideshow() {
 }
 
 void MainWindow::flipSlide(int delta) {
+#ifdef Q_OS_WIN
     // 真机 PowerPoint 不处理 PostMessage 投递的按键（模拟器收、真机直接丢弃）：
-    // 改用全局真实按键注入；放映时 PowerPoint 是前台窗口，WGR 浮窗均不抢焦点
+    // 改用全局真实按键注入。注入前必须把焦点交还放映窗口——画笔落在批注层后
+    // 批注层是前台窗口，不交还的话按键会落进批注层，翻页条就"点了没反应"
+    forceForeground(reinterpret_cast<HWND>(m_showHwnd ? m_showHwnd : findSlideshowWindow()));
     const WORD vk = delta > 0 ? VK_RIGHT : VK_LEFT;
     keybd_event(vk, 0, 0, 0);
     keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
     debugLogMain(QString("flipSlide(%1): sent key").arg(delta));
+#endif
 }
 
 void MainWindow::applyTool(Tool t) {
