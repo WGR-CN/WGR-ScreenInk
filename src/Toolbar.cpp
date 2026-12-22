@@ -62,6 +62,19 @@ QSlider::handle:horizontal { width: 16px; margin: -6px 0; border-radius: 8px; ba
 QLabel { color: rgba(0,0,0,125); font-family: "Microsoft YaHei UI"; font-size: 11px; }
 )";
 
+// 让悬浮窗口点击时不抢焦点：触摸/鼠标点翻页条、工具栏都不会把放映窗口踢到后台，
+// 批注层的键盘焦点（Esc/翻页笔/快捷键）也保持稳定
+#ifdef Q_OS_WIN
+static void makeNoActivate(QWidget *w) {
+    if (!w) return;
+    const HWND hwnd = reinterpret_cast<HWND>(w->winId());
+    const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE);
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+#endif
+
 // 屏幕左右边缘的“向内小箭头”：工具栏收起后显示，点一下即可从底部淡入恢复
 class EdgeHandle : public QWidget {
 public:
@@ -349,6 +362,15 @@ Toolbar::Toolbar(QWidget *parent)
     m_pagerRight = new SlidePager(false, this);
     m_pagerLeft->onFlip = [this](int d) { emit pageFlipRequested(d); };
     m_pagerRight->onFlip = [this](int d) { emit pageFlipRequested(d); };
+
+#ifdef Q_OS_WIN
+    // 工具栏、箭头、翻页条全部设为不抢焦点窗口：点击时放映画面与批注层焦点保持稳定
+    makeNoActivate(this);
+    makeNoActivate(m_leftHandle);
+    makeNoActivate(m_rightHandle);
+    makeNoActivate(m_pagerLeft);
+    makeNoActivate(m_pagerRight);
+#endif
 }
 
 QToolButton *Toolbar::makeToolButton(const QString &text, Tool tool, const QString &tip) {

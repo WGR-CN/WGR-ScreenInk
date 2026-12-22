@@ -265,9 +265,21 @@ void MainWindow::setAutostart(bool on) {
 
 void MainWindow::refocusOverlay() {
     if (m_overlay && m_overlay->isAnnotating()) {
-        raiseTopmost(m_overlay);
+        pinZOrder();
         m_overlay->setFocus();
     }
+}
+
+// 统一的置顶顺序：批注层压在 TOPMOST 组最底，工具栏 > 边缘箭头 > 翻页条依次在上，
+// 任何时刻都不会出现"翻页条把批注栏压下去"或反之的相互遮挡
+void MainWindow::pinZOrder() {
+#ifdef Q_OS_WIN
+    if (m_overlay) {
+        SetWindowPos(reinterpret_cast<HWND>(m_overlay->winId()), HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+    if (m_toolbar) m_toolbar->enforceTopmost();  // toolbar -> 两侧箭头 -> 两侧翻页条
+#endif
 }
 
 void MainWindow::raiseTopmost(QWidget *w) {
@@ -297,12 +309,8 @@ void MainWindow::checkSlideshow() {
         }
     }
     // 置顶看门狗：放映窗口等 TOPMOST 窗口创建得更晚会盖住批注层/工具栏，
-    // 每秒重新声明 TOPMOST，保证批注层永远压在放映画面之上
-    if (m_overlay) {
-        SetWindowPos(reinterpret_cast<HWND>(m_overlay->winId()), HWND_TOPMOST, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
-    if (m_toolbar) m_toolbar->enforceTopmost();
+    // 每秒按固定次序重申置顶，保证批注层、工具栏、翻页条同时可见可用
+    pinZOrder();
 #endif
 }
 
@@ -417,9 +425,9 @@ void MainWindow::applyTool(Tool t) {
     m_overlay->setTool(t);
     m_toolbar->setActive(t);
     if (t != Tool::Cursor) {
-        m_overlay->raise();
-        m_toolbar->raise();
-        m_overlay->activateWindow();
+        // 不用 Qt 的 raise()/activateWindow() 打乱窗口相对顺序：按固定次序重申置顶，
+        // 保证批注层、工具栏、翻页条同时可用
+        pinZOrder();
         m_overlay->setFocus();
     }
 }

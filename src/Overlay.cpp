@@ -37,7 +37,7 @@ Overlay::Overlay(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_NoSystemBackground);
     setFocusPolicy(Qt::StrongFocus);
-    setMouseTracking(true);
+    // 不开鼠标追踪：书写/擦除均在按住时产生 move，无按键的移动事件全部省略（低端机减负）
     setMinimumSize(1, 1);
 
     // 覆盖整个虚拟桌面（支持多屏）
@@ -132,19 +132,29 @@ void Overlay::drawStroke(QPainter &p, const Stroke &s) const {
     }
 }
 
-void Overlay::paintEvent(QPaintEvent *) {
+void Overlay::paintEvent(QPaintEvent *e) {
     QPainter p(this);
-    // 关键修复：用 alpha=1 的近透明底色铺满整窗。
-    // 分层窗口按像素 alpha 做鼠标命中测试，alpha=0 的区域鼠标会直接穿透到底层窗口，
-    // 导致整屏都"写不了字"；alpha=1 视觉上不可察觉（0.4% 不透明度）但让整窗可命中。
-    p.fillRect(rect(), QColor(0, 0, 0, 1));
+    // 只重画本次事件涉及的区域（脏矩形）；alpha=1 底色保证该区域仍可命中鼠标
+    const QRect dirty = e->rect();
+    p.fillRect(dirty, QColor(0, 0, 0, 1));
     p.setRenderHint(QPainter::Antialiasing);
-    for (const Stroke &s : m_strokes) drawStroke(p, s);
-    if (m_drawing && !m_current.points.isEmpty()) drawStroke(p, m_current);
+    p.setClipRect(dirty);
+    const QRectF dirtyF(dirty);
+    // 包围盒与脏矩形不相交的笔画直接跳过
+    for (const Stroke &s : m_strokes) {
+        if (!s.bounds().intersects(dirtyF)) continue;
+        drawStroke(p, s);
+    }
+    if (m_drawing && !m_current.points.isEmpty() && m_current.bounds().intersects(dirtyF))
+        drawStroke(p, m_current);
     if (!m_fading.isEmpty()) {
         // 清屏过渡：旧墨迹按动画透明度淡出
         p.setOpacity(qBound(0.0, m_inkOpacity, 1.0));
-        for (const Stroke &s : m_fading) drawStroke(p, s);
+        for (const Stroke &s : m_fading) {
+            if (!s.bounds().intersects(dirtyF)) continue;
+            drawStroke(p, s);
+        }
+        p.setOpacity(1.0);
     }
 }
 
@@ -170,9 +180,9 @@ void Overlay::mousePressEvent(QMouseEvent *e) {
         m_current.kind = (m_tool == Tool::Highlighter) ? Stroke::Highlighter : Stroke::Pen;
         m_current.color = m_color;
         m_current.width = (m_tool == Tool::Highlighter) ? m_hlWidth : m_width;
-        m_current.points.append(pos);
+        m_current.appendPoint(pos);
         m_redo.clear();
-        update();
+        update(m_current.bounds().toAlignedRect());
         emit changed();
     }
 }
@@ -187,9 +197,14 @@ void Overlay::mouseMoveEvent(QMouseEvent *e) {
         return;
     }
     if (m_drawing) {
-        if (QLineF(pos, m_current.points.last()).length() < 1.5) return;
-        m_current.points.append(pos);
-        update();
+        const QPointF last = m_current.points.last();
+        if (QLineF(pos, last).length() < 1.5) return;
+        m_current.appendPoint(pos);
+        // 局部刷新：只重画新增线段附近区域（低端机流畅书写的关键路径）
+        const qreal m = m_current.width / 2 + 6;
+        QRectF dirty(last, pos);
+        dirty = dirty.normalized().adjusted(-m, -m, m, m);
+        update(dirty.toAlignedRect());
     }
 }
 
@@ -212,6 +227,7 @@ void Overlay::mouseReleaseEvent(QMouseEvent *e) {
     if (m_drawing && e->button() == Qt::LeftButton) {
         m_drawing = false;
         if (!m_current.points.isEmpty()) {
+            update(m_current.bounds().toAlignedRect());
             Action a;
             a.type = Add;
             a.strokes << m_current;
@@ -219,7 +235,6 @@ void Overlay::mouseReleaseEvent(QMouseEvent *e) {
             m_undo.push(a);
         }
         m_current = Stroke();
-        update();
         emit changed();
     }
 }
