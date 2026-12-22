@@ -364,6 +364,16 @@ void Toolbar::placeBottomEdge() {
     move(bottomEdgePos());
 }
 
+void Toolbar::syncLayout() {
+    // 布局失效是异步的：显式失效并同步激活后，adjustSize 才能拿到正确尺寸，
+    // 否则收起/展开后窗口可能被拉伸、按钮和指示条错位
+    if (layout()) {
+        layout()->invalidate();
+        layout()->activate();
+    }
+    adjustSize();
+}
+
 void Toolbar::slideTo(const QPoint &target) {
     if (pos() == target) return;
     auto *a = new QPropertyAnimation(this, "pos", this);
@@ -387,10 +397,9 @@ void Toolbar::setSlideshowMode(bool on) {
         m_modeChanged = true;
         return;
     }
-    // 布局失效是异步的：立即 adjustSize 会拿到旧宽度（按钮隐藏后窗口留空玻璃）。
-    // 等事件循环处理完 LayoutRequest 后，再按新宽度调整尺寸并定位。
+    // 布局失效是异步的：等事件循环处理完 LayoutRequest，再按新宽度调整尺寸并定位。
     QTimer::singleShot(0, this, [this, on] {
-        adjustSize();
+        syncLayout();
         if (on) {
             slideTo(bottomEdgePos());
             raise();
@@ -439,6 +448,7 @@ void Toolbar::enforceTopmost() {
 void Toolbar::collapse() {
     if (!isVisible() || m_collapsed) return;
     m_collapsed = true;
+    if (m_toggleAnim) m_toggleAnim->stop();   // 上一次收起/展开动画可能还在播
     m_posBeforeCollapse = pos();
     auto *slide = new QPropertyAnimation(this, "pos", this);
     slide->setDuration(260);
@@ -453,41 +463,53 @@ void Toolbar::collapse() {
     group->addAnimation(slide);
     group->addAnimation(fade);
     connect(group, &QParallelAnimationGroup::finished, this, [this] {
-        hide();
-        setWindowOpacity(1.0);
-        showHandles();
+        // 若动画期间用户已点了展开，不要在这里把窗口藏回去
+        if (m_collapsed) {
+            hide();
+            setWindowOpacity(1.0);
+            showHandles();
+        }
     });
+    m_toggleAnim = group;
     group->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 void Toolbar::expand() {
     if (!m_collapsed) return;
     m_collapsed = false;
+    if (m_toggleAnim) m_toggleAnim->stop();   // 收起动画没播完就展开时，先停掉旧动画
     hideHandles();
     show();
-    // 布局刷新宽度后再定位与动画，避免收起期间宽度变化导致中心偏移
+    // 两轮事件循环：布局完全生效后再定位并播放动画，
+    // 避免收起/展开后 adjustSize 拿旧尺寸、指示条压错按钮的 UI 错位
     QTimer::singleShot(0, this, [this] {
-        adjustSize();
-        QPoint target = m_posBeforeCollapse;
-        if (m_slideshow) target = bottomEdgePos();
-        else if (m_modeChanged) { target = bottomCenterPos(); m_hasNormalPos = false; }
-        m_modeChanged = false;
-        move(target.x(), target.y() + 30);
-        setWindowOpacity(0.0);
-        auto *slide = new QPropertyAnimation(this, "pos", this);
-        slide->setDuration(300);
-        slide->setEasingCurve(QEasingCurve::OutCubic);
-        slide->setEndValue(target);
-        auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
-        fade->setDuration(260);
-        fade->setStartValue(0.0);
-        fade->setEndValue(1.0);
-        fade->setEasingCurve(QEasingCurve::OutCubic);
-        auto *group = new QParallelAnimationGroup(this);
-        group->addAnimation(slide);
-        group->addAnimation(fade);
-        group->start(QAbstractAnimation::DeleteWhenStopped);
-        raise();
+        syncLayout();
+        positionIndicator(false);
+        QTimer::singleShot(0, this, [this] {
+            syncLayout();
+            positionIndicator(false);
+            QPoint target = m_posBeforeCollapse;
+            if (m_slideshow) target = bottomEdgePos();
+            else if (m_modeChanged) { target = bottomCenterPos(); m_hasNormalPos = false; }
+            m_modeChanged = false;
+            move(target.x(), target.y() + 30);
+            setWindowOpacity(0.0);
+            auto *slide = new QPropertyAnimation(this, "pos", this);
+            slide->setDuration(300);
+            slide->setEasingCurve(QEasingCurve::OutCubic);
+            slide->setEndValue(target);
+            auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
+            fade->setDuration(260);
+            fade->setStartValue(0.0);
+            fade->setEndValue(1.0);
+            fade->setEasingCurve(QEasingCurve::OutCubic);
+            auto *group = new QParallelAnimationGroup(this);
+            group->addAnimation(slide);
+            group->addAnimation(fade);
+            m_toggleAnim = group;
+            group->start(QAbstractAnimation::DeleteWhenStopped);
+            raise();
+        });
     });
 }
 

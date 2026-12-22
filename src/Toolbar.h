@@ -2,12 +2,14 @@
 // WGR - Writing Glass Realtime | 开发者：WGR
 #include <QColor>
 #include <QHash>
+#include <QPointer>
 #include <QWidget>
 #include "Common.h"
 
 class EdgeHandle;
 class QButtonGroup;
 class QFrame;
+class QParallelAnimationGroup;
 class QSlider;
 class QToolButton;
 
@@ -54,6 +56,7 @@ private:
     QFrame *makeSeparator();
     void refreshColorHighlight();
     void positionIndicator(bool animate);
+    void syncLayout();                       // 同步失效并激活布局，再取正确尺寸
     QPoint bottomCenterPos() const;          // 任务栏上方居中的目标坐标
     QPoint bottomEdgePos() const;            // 屏幕最下沿居中的目标坐标
     void slideTo(const QPoint &target);      // 平滑滑动到目标位置
@@ -81,6 +84,7 @@ private:
     bool m_collapsed = false;
     bool m_modeChanged = false;              // 收起期间放映状态发生了变化
     QPoint m_posBeforeCollapse;              // 收起前的位置，展开时恢复
+    QPointer<QParallelAnimationGroup> m_toggleAnim; // 当前收起/展开动画（防新旧动画打架）
     EdgeHandle *m_leftHandle = nullptr;      // 屏幕左缘的向内箭头
     EdgeHandle *m_rightHandle = nullptr;     // 屏幕右缘的向内箭头
 };
