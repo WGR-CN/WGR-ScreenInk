@@ -3,6 +3,7 @@
 
 #include <QDateTime>
 #include <QGuiApplication>
+#include <QCursor>
 #include <QPropertyAnimation>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -70,7 +71,8 @@ void Overlay::setTool(Tool t) {
     switch (t) {
     case Tool::Pen:
     case Tool::Highlighter:
-        setCursor(Qt::CrossCursor);
+        // 自定义小圆点光标：低调、跟随笔色（替代十字光标）
+        updateCursor();
         break;
     case Tool::Eraser:
         setCursor(Qt::PointingHandCursor);
@@ -93,6 +95,20 @@ void Overlay::setInputPassthrough(bool on) {
         SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
+}
+
+void Overlay::updateCursor() {
+    // 16x16 小圆点：白色描边保证在深浅内容上都可见，内部填充当前笔色
+    QPixmap pm(16, 16);
+    pm.fill(Qt::transparent);
+    {
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QColor(255, 255, 255, 230), 2));
+        p.setBrush(m_color);
+        p.drawEllipse(4, 4, 8, 8);
+    }
+    setCursor(QCursor(pm, 8, 8));
 }
 
 void Overlay::drawStroke(QPainter &p, const Stroke &s) const {

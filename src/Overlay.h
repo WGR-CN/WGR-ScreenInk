@@ -23,7 +23,10 @@ public:
     bool isAnnotating() const { return m_tool != Tool::Cursor; }
 
     QColor color() const { return m_color; }
-    void setColor(const QColor &c) { m_color = c; }
+    void setColor(const QColor &c) {
+        m_color = c;
+        if (m_tool == Tool::Pen || m_tool == Tool::Highlighter) updateCursor();
+    }
     qreal penWidth() const { return m_width; }
     void setPenWidth(qreal w) { m_width = qBound(1.0, w, 60.0); }
 
@@ -61,6 +64,7 @@ private:
     void setInputPassthrough(bool on);
     void drawStroke(QPainter &p, const Stroke &s) const;
     void eraseAt(const QPointF &pos);
+    void updateCursor();
 
     Tool m_tool = Tool::Cursor;
     QColor m_color = QColor("#FF3B30");
