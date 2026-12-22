@@ -4,11 +4,24 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#include <stdio.h>
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) { PostQuitMessage(0); return 0; }
+        // 端到端验证：记录真实收到的翻页键（时间戳 + 方向），供自动化测试核对焦点移交链路
+        if (wp == VK_RIGHT || wp == VK_LEFT) {
+            FILE *f = nullptr;
+            if (fopen_s(&f, "wgr-stub-keys.log", "a") == 0 && f) {
+                SYSTEMTIME st;
+                GetLocalTime(&st);
+                fprintf(f, "%02u:%02u:%02u.%03u %s\n", st.wHour, st.wMinute, st.wSecond,
+                        st.wMilliseconds, wp == VK_RIGHT ? "RIGHT" : "LEFT");
+                fclose(f);
+            }
+            return 0;
+        }
         break;
     case WM_TIMER:
         PostQuitMessage(0);
