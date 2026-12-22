@@ -539,6 +539,8 @@ void Toolbar::setSlideshowMode(bool on) {
         // 收起状态下只更新状态，展开时按最新模式重新定位
         if (!on) m_hasNormalPos = false;
         m_modeChanged = true;
+        // 收起中进入放映：自动展开贴底，保证翻页条与批注栏（含退出放映）同时可用
+        if (on) expand();
         return;
     }
     // 布局失效是异步的：等事件循环处理完 LayoutRequest，再按新宽度调整尺寸并定位。

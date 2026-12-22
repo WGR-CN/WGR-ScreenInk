@@ -296,7 +296,22 @@ void MainWindow::checkSlideshow() {
 #ifdef Q_OS_WIN
     m_showHwnd = findSlideshowWindow();
     const bool present = m_showHwnd != 0;
+    // 防抖：检测结果需连续 2 个周期（约 2 秒）一致才切换放映模式。
+    // 真机 PowerPoint 退出时窗口关闭有延迟、开启瞬间可能有闪烁，
+    // 不加防抖会导致翻页条/批注栏随检测来回闪现，甚至卡在"翻页条挂着但工具栏收起"的死状态
     if (present != m_slideshow) {
+        if (present != m_debounceDetect) {
+            m_debounceDetect = present;
+            m_debounceCount = 1;
+            pinZOrder();
+            return;
+        }
+        if (++m_debounceCount < 2) {
+            pinZOrder();
+            return;
+        }
+        m_debounceCount = 0;
+        m_debounceDetect = present;
         m_slideshow = present;
         if (m_toolbar) m_toolbar->setSlideshowMode(present);
         if (m_overlay) {
@@ -304,12 +319,15 @@ void MainWindow::checkSlideshow() {
             if (present) m_overlay->resetInk();
             else m_overlay->fadeOutAll();
         }
+    } else {
+        m_debounceCount = 0;
+        m_debounceDetect = present;
     }
     if (m_slideInfoTimer) {
-        if (present && !m_slideInfoTimer->isActive()) {
+        if (m_slideshow && !m_slideInfoTimer->isActive()) {
             m_slideInfoTimer->start();
             updateSlideInfo();
-        } else if (!present && m_slideInfoTimer->isActive()) {
+        } else if (!m_slideshow && m_slideInfoTimer->isActive()) {
             m_slideInfoTimer->stop();
         }
     }
@@ -414,6 +432,18 @@ void MainWindow::exitSlideshow() {
         PostMessageW(h, WM_KEYDOWN, VK_ESCAPE, 0);
         PostMessageW(h, WM_KEYUP, VK_ESCAPE, 0);
         debugLogMain("exitSlideshow: sent ESC");
+        // 真机 PowerPoint 可能不响应一次性投递的 Esc 且窗口关闭有延迟：
+        // 600ms/1400ms 后窗口仍在则补发 Esc，抢在看门狗防抖回切之前关闭放映
+        const HWND hh = h;
+        for (int i = 1; i <= 2; ++i) {
+            QTimer::singleShot(i == 1 ? 600 : 1400, this, [this, hh] {
+                if (m_slideshow) return;    // 已重新进入放映模式，不再补发
+                if (!IsWindow(hh)) return;  // 放映窗口已关闭
+                PostMessageW(hh, WM_KEYDOWN, VK_ESCAPE, 0);
+                PostMessageW(hh, WM_KEYUP, VK_ESCAPE, 0);
+                debugLogMain("exitSlideshow: retry ESC");
+            });
+        }
     }
 #endif
     m_showHwnd = 0;

@@ -39,6 +39,8 @@ private:
     quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
     bool fetchSlideInfo(int &cur, int &total); // PowerPoint/WPS COM 读取放映页码
     void pinZOrder();           // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
+    int m_debounceCount = 0;    // 放映状态防抖：连续 2 个检测周期一致才切换模式
+    bool m_debounceDetect = false; // 防抖期间缓存的检测结果
 
     Overlay *m_overlay = nullptr;
     Toolbar *m_toolbar = nullptr;
