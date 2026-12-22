@@ -162,28 +162,35 @@ protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        QPainterPath path;
-        path.addRoundedRect(QRectF(rect()).adjusted(2, 2, -2, -2), 14, 14);
-        p.fillPath(path, QColor(24, 26, 32, 205));
-        p.setPen(QPen(QColor(255, 255, 255, 110), 1));
-        p.drawPath(path);
         const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
+        // 液态玻璃底：白色半透明纵向渐变 + 白描边 + 顶部反光线，与工具栏同风格
+        QLinearGradient g(r.topLeft(), r.bottomLeft());
+        g.setColorAt(0.0, QColor(255, 255, 255, 200));
+        g.setColorAt(1.0, QColor(255, 255, 255, 145));
+        QPainterPath path;
+        path.addRoundedRect(r, 14, 14);
+        p.fillPath(path, g);
+        p.setPen(QPen(QColor(255, 255, 255, 150), 1));
+        p.drawPath(path);
+        p.setPen(QPen(QColor(255, 255, 255, 180), 1));
+        p.drawLine(QPointF(r.left() + 10, r.top() + 1.5), QPointF(r.right() - 10, r.top() + 1.5));
         const qreal zone = r.height() / 3.0;
 
+        // 玻璃底上控件与数显一律黑色
         QFont f = p.font();
         f.setPixelSize(19);
         f.setBold(true);
         p.setFont(f);
-        p.setPen(QColor(255, 255, 255, m_hoverUp ? 255 : 195));
+        p.setPen(QColor(0, 0, 0, m_hoverUp ? 255 : 195));
         p.drawText(QRectF(r.left(), r.top(), r.width(), zone), Qt::AlignCenter, "▲");
-        p.setPen(QColor(255, 255, 255, m_hoverDown ? 255 : 195));
+        p.setPen(QColor(0, 0, 0, m_hoverDown ? 255 : 195));
         p.drawText(QRectF(r.left(), r.top() + 2 * zone, r.width(), zone), Qt::AlignCenter, "▼");
 
         // 中间页码
-        p.setPen(QPen(QColor(255, 255, 255, 55), 1));
+        p.setPen(QPen(QColor(0, 0, 0, 55), 1));
         p.drawLine(QPointF(r.left() + 8, r.top() + zone), QPointF(r.right() - 8, r.top() + zone));
         p.drawLine(QPointF(r.left() + 8, r.top() + 2 * zone), QPointF(r.right() - 8, r.top() + 2 * zone));
-        p.setPen(QColor(255, 255, 255, 235));
+        p.setPen(QColor(0, 0, 0, 235));
         QFont f2 = p.font();
         f2.setPixelSize(13);
         f2.setBold(false);
@@ -296,13 +303,11 @@ Toolbar::Toolbar(QWidget *parent)
     m_undoBtn = makeActionButton("撤销", "撤销 (Ctrl+Z)");
     m_redoBtn = makeActionButton("重做", "重做 (Ctrl+Y)");
     QToolButton *btnClear = makeActionButton("清屏", "清空全部批注 (Delete)，可撤销");
-    QToolButton *btnQuit = makeActionButton("退出", "退出 WGR");
     m_undoBtn->setEnabled(false);
     m_redoBtn->setEnabled(false);
     connect(m_undoBtn, &QToolButton::clicked, this, &Toolbar::undoRequested);
     connect(m_redoBtn, &QToolButton::clicked, this, &Toolbar::redoRequested);
     connect(btnClear, &QToolButton::clicked, this, &Toolbar::clearRequested);
-    connect(btnQuit, &QToolButton::clicked, this, &Toolbar::quitRequested);
 
     lay->addWidget(makeSeparator());
     for (QToolButton *b : {m_undoBtn, m_redoBtn, btnClear}) {
@@ -340,14 +345,7 @@ Toolbar::Toolbar(QWidget *parent)
     btnCollapse->setFocusPolicy(Qt::NoFocus);
     connect(btnCollapse, &QToolButton::clicked, this, &Toolbar::collapse);
     lay->addWidget(btnCollapse);
-    lay->addWidget(makeSeparator());
-    lay->addWidget(btnQuit);
-    // Office 放映模式专用：最右侧多出“退出放映”按钮（平时隐藏）
-    m_exitShowBtn = makeActionButton("退出放映", "结束 PowerPoint 放映（相当于按 Esc）");
-    m_exitShowBtn->setFocusPolicy(Qt::NoFocus);
-    m_exitShowBtn->hide();
-    connect(m_exitShowBtn, &QToolButton::clicked, this, &Toolbar::exitSlideshowRequested);
-    lay->addWidget(m_exitShowBtn);
+    // 不设任何退出按钮：投影场景下最右侧的“退出”极易误点，退出 WGR 只走托盘右键菜单
 
     refreshColorHighlight();
 
@@ -516,7 +514,6 @@ void Toolbar::setSlideshowMode(bool on) {
         m_normalPos = m_collapsed ? m_posBeforeCollapse : pos();
         m_hasNormalPos = true;
     }
-    m_exitShowBtn->setVisible(on);
     if (m_pagerLeft) {
         if (on) {
             m_pagerLeft->placeEdge();

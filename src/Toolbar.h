@@ -78,7 +78,6 @@ private:
     QToolButton *m_redoBtn = nullptr;
     SlidePager *m_pagerLeft = nullptr;       // 放映时屏幕左缘的翻页条（▲/页码/▼）
     SlidePager *m_pagerRight = nullptr;      // 放映时屏幕右缘的翻页条
-    QToolButton *m_exitShowBtn = nullptr;    // 仅 Office 放映模式显示
     QColor m_color = QColor("#FF3B30");
     Tool m_active = Tool::Cursor;
     bool m_dragging = false;
