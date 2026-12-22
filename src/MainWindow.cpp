@@ -179,8 +179,10 @@ protected:
                 int cur = 0;
                 int total = 0;
                 bool ok = fetchSlideInfoCOM(cur, total);
+                bool fake = false;
                 // 测试钩子（仅调试模式）：bin\WGR_TEST_SLIDE 内容形如 "2/5" 时充当假页码，
-                // 用于无 PowerPoint COM 的环境（放映模拟器）回归按页墨迹逻辑
+                // 用于无 PowerPoint COM 的环境（放映模拟器）回归按页墨迹逻辑。
+                // 假页码必须打标：放映检测的 COM 准绳只信真实读数，否则模拟器会毒化检测
                 if (!ok && QFile(QCoreApplication::applicationDirPath() + "/WGR_DEBUG").exists()) {
                     QFile tf(QCoreApplication::applicationDirPath() + "/WGR_TEST_SLIDE");
                     if (tf.open(QIODevice::ReadOnly | QIODevice::Text)) {
@@ -189,11 +191,12 @@ protected:
                         total = parts.value(1).toInt();
                         if (total < 1) total = 1;
                         ok = cur >= 1;
+                        fake = true;
                     }
                 }
                 if (ok)
                     QMetaObject::invokeMethod(m_target, "onSlideInfo", Qt::QueuedConnection,
-                                              Q_ARG(int, cur), Q_ARG(int, total));
+                                              Q_ARG(int, cur), Q_ARG(int, total), Q_ARG(bool, fake));
                 msleep(500);
             } else {
                 msleep(200);
@@ -461,8 +464,9 @@ quintptr MainWindow::findSlideshowWindow() {
 #endif
 }
 
-void MainWindow::onSlideInfo(int cur, int total) {
-    m_lastSlideInfoMs = QDateTime::currentMSecsSinceEpoch(); // 放映检测准绳：COM 刚读到页码
+void MainWindow::onSlideInfo(int cur, int total, bool fake) {
+    // 只有真实 COM 读数才能刷新放映检测准绳；假页码（模拟器钩子）不许毒化检测
+    if (!fake) m_lastSlideInfoMs = QDateTime::currentMSecsSinceEpoch();
     if (!m_slideshow || !m_toolbar) return;
     m_toolbar->setPageInfo(cur, total);
     // 按页墨迹：页码变化时切换墨迹桶（旧页墨迹入库，新页墨迹重现）

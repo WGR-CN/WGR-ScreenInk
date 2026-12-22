@@ -30,7 +30,7 @@ private slots:
     void checkSlideshow();      // 轮询 Office 放映窗口，自动进入/退出放映模式
     void exitSlideshow();       // 向放映窗口发送 Esc，结束放映
     void flipSlide(int delta);  // 向放映窗口发送翻页键：+1 下一页 / -1 上一页
-    void onSlideInfo(int cur, int total); // 后台线程取回页码后刷新翻页条与按页墨迹
+    void onSlideInfo(int cur, int total, bool fake); // 后台线程取回页码后刷新翻页条与按页墨迹（fake=模拟器假页码，不参与放映检测准绳）
 
 private:
     QString settingsPath() const;
