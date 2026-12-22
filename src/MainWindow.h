@@ -33,6 +33,7 @@ private:
     QString settingsPath() const;
     void refocusOverlay();
     void raiseTopmost(QWidget *w);
+    void setAutostart(bool on); // 开机自启：HKCU Run 键 + settings.ini 记录
 
     Overlay *m_overlay = nullptr;
     Toolbar *m_toolbar = nullptr;

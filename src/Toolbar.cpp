@@ -395,8 +395,10 @@ void Toolbar::setSlideshowMode(bool on) {
             slideTo(bottomEdgePos());
             raise();
         } else {
-            slideTo(bottomCenterPos());
             m_hasNormalPos = false;
+            // 放映结束后自动贴边收起，屏幕两侧箭头可随时展开
+            collapse();
+            m_posBeforeCollapse = bottomCenterPos();
         }
     });
 }
@@ -487,6 +489,13 @@ void Toolbar::expand() {
         group->start(QAbstractAnimation::DeleteWhenStopped);
         raise();
     });
+}
+
+void Toolbar::showCollapsed() {
+    // 启动即贴边：不播放动画，工具栏保持隐藏，仅在屏幕两侧显示展开箭头
+    m_collapsed = true;
+    m_posBeforeCollapse = pos();
+    showHandles();
 }
 
 void Toolbar::showAnimated() {

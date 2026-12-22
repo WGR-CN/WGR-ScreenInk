@@ -121,6 +121,13 @@ bool MainWindow::start() {
         if (m_toolbar->isVisible()) m_toolbar->collapse();
         else m_toolbar->expand();
     });
+    QAction *actAuto = m_trayMenu->addAction("开机自启");
+    actAuto->setCheckable(true);
+    const bool autoOn = QSettings(settingsPath(), QSettings::IniFormat)
+                            .value("ui/autostart", true).toBool();
+    actAuto->setChecked(autoOn);
+    setAutostart(autoOn);  // 每次启动同步 Run 键，exe 路径变化也能自愈
+    connect(actAuto, &QAction::toggled, this, &MainWindow::setAutostart);
     m_trayMenu->addSeparator();
     QAction *actEula = m_trayMenu->addAction("查看使用须知");
     connect(actEula, &QAction::triggered, this, [] {
@@ -142,13 +149,28 @@ bool MainWindow::start() {
     m_officeTimer->start(1000);
     checkSlideshow();
 
-    // 6) 初始为鼠标模式（批注层穿透），显示工具栏与托盘
+    // 6) 初始为鼠标模式（批注层穿透）；工具栏启动即贴边收起，两侧箭头可展开
     m_overlay->show();
     applyTool(Tool::Cursor);
     m_toolbar->placeBottomCenter();
-    m_toolbar->showAnimated();
+    m_toolbar->showCollapsed();
     m_tray->show();
     return true;
+}
+
+void MainWindow::setAutostart(bool on) {
+#ifdef Q_OS_WIN
+    // 开机自启：写入 HKCU Run 键（仅一个字符串值，不占磁盘空间）
+    QSettings run("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                  QSettings::NativeFormat);
+    if (on)
+        run.setValue("WGR", QString("\"%1\"").arg(
+                         QDir::toNativeSeparators(QCoreApplication::applicationFilePath())));
+    else
+        run.remove("WGR");
+#endif
+    QSettings s(settingsPath(), QSettings::IniFormat);
+    s.setValue("ui/autostart", on);
 }
 
 void MainWindow::refocusOverlay() {

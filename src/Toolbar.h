@@ -27,6 +27,7 @@ public:
     void setSlideshowMode(bool on);         // Office 放映模式：贴屏幕最下方，显示“退出放映”
     void collapse();                        // 收起：向下淡出，屏幕两侧显示向内箭头
     void expand();                          // 从底部淡入恢复
+    void showCollapsed();                   // 启动即贴边：不播动画，仅显示两侧箭头
     bool isCollapsed() const { return m_collapsed; }
     void enforceTopmost();                  // 置顶看门狗：重新压过 PowerPoint 放映等 TOPMOST 窗口
 
