@@ -82,8 +82,6 @@ private:
     QToolButton *m_exitShowBtn = nullptr;    // 最右端按钮（放映模式）：退出放映，与收起同位替换
     QColor m_color = QColor("#FF3B30");
     Tool m_active = Tool::Cursor;
-    bool m_dragging = false;
-    QPoint m_dragOffset;
     bool m_slideshow = false;
     bool m_hasNormalPos = false;
     QPoint m_normalPos;                      // 进入放映前的位置

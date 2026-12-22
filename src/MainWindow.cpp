@@ -14,6 +14,7 @@
 #include <QSettings>
 #include <QSystemTrayIcon>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
 
 #ifdef Q_OS_WIN
@@ -125,9 +126,97 @@ static bool getInt(IDispatch *d, const OLECHAR *name, int &out) {
 #endif
 #endif
 
+#ifdef Q_OS_WIN
+// 从 PowerPoint（或 WPS 演示）COM 读取放映中的当前页/总页数；
+// 只允许在页码轮询线程调用（该线程拥有自己的 COM 单元），绝不占用 GUI 线程
+static bool fetchSlideInfoCOM(int &cur, int &total) {
+    const wchar_t *progids[] = {L"PowerPoint.Application", L"KWPP.Application"};
+    for (const wchar_t *progid : progids) {
+        CLSID clsid;
+        if (FAILED(CLSIDFromProgID(progid, &clsid))) continue;
+        IUnknown *unk = nullptr;
+        if (FAILED(GetActiveObject(clsid, nullptr, &unk))) continue;
+        ComDisp app;
+        const HRESULT hr = unk->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(&app.p));
+        unk->Release();
+        if (FAILED(hr) || !app.p) continue;
+        ComDisp shows;
+        if (!getDispatch(app.p, L"SlideShowWindows", shows) || !shows.p) continue;
+        int showCount = 0;
+        if (!getInt(shows.p, L"Count", showCount) || showCount < 1) continue;
+        ComDisp show;
+        if (!getDispatchAt(shows.p, L"Item", 1, show) || !show.p) continue;
+        ComDisp view;
+        ComDisp pres;
+        if (!getDispatch(show.p, L"View", view) || !view.p) continue;
+        if (!getDispatch(show.p, L"Presentation", pres) || !pres.p) continue;
+        ComDisp slides;
+        if (!getDispatch(pres.p, L"Slides", slides) || !slides.p) continue;
+        int pos = 0;
+        int n = 0;
+        if (!getInt(view.p, L"CurrentShowPosition", pos)) continue;
+        if (!getInt(slides.p, L"Count", n)) continue;
+        if (pos < 1 || n < 1) continue;
+        cur = pos;
+        total = n;
+        return true;
+    }
+    return false;
+}
+
+// 放映页码后台轮询线程：PowerPoint 忙碌时 COM 调用会阻塞，
+// 放在后台线程保证 GUI（批注、翻页条、工具栏）永不因此卡死
+class MainWindow::SlidePoller : public QThread {
+public:
+    explicit SlidePoller(QObject *target) : m_target(target) {}
+    std::atomic<bool> active{false};
+
+protected:
+    void run() override {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // 本线程独立的 COM 单元
+        while (!isInterruptionRequested()) {
+            if (active.load()) {
+                int cur = 0;
+                int total = 0;
+                bool ok = fetchSlideInfoCOM(cur, total);
+                // 测试钩子（仅调试模式）：bin\WGR_TEST_SLIDE 内容形如 "2/5" 时充当假页码，
+                // 用于无 PowerPoint COM 的环境（放映模拟器）回归按页墨迹逻辑
+                if (!ok && QFile(QCoreApplication::applicationDirPath() + "/WGR_DEBUG").exists()) {
+                    QFile tf(QCoreApplication::applicationDirPath() + "/WGR_TEST_SLIDE");
+                    if (tf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                        const QStringList parts = QString::fromUtf8(tf.readLine()).trimmed().split('/');
+                        cur = parts.value(0).toInt();
+                        total = parts.value(1).toInt();
+                        if (total < 1) total = 1;
+                        ok = cur >= 1;
+                    }
+                }
+                if (ok)
+                    QMetaObject::invokeMethod(m_target, "onSlideInfo", Qt::QueuedConnection,
+                                              Q_ARG(int, cur), Q_ARG(int, total));
+                msleep(500);
+            } else {
+                msleep(200);
+            }
+        }
+        CoUninitialize();
+    }
+
+private:
+    QObject *m_target = nullptr;
+};
+#endif
+
 MainWindow::MainWindow(QObject *parent) : QObject(parent) {}
 
 MainWindow::~MainWindow() {
+    // 先停页码轮询线程再析构子对象，避免线程仍在引用 GUI 对象
+    if (m_poller) {
+        m_poller->active.store(false);
+        m_poller->requestInterruption();
+        m_poller->quit();
+        m_poller->wait(2000);
+    }
     delete m_trayMenu;
 }
 
@@ -227,17 +316,17 @@ bool MainWindow::start() {
         if (r == QSystemTrayIcon::Trigger) onToggleAnnotation();
     });
 
-    // 7) Office 放映适配：每秒检测 PowerPoint 放映窗口，
-    //    放映时工具栏自动贴屏幕最下方居中并显示“退出放映”，结束放映后自动滑回任务栏上方
+    // 7) Office 放映适配：每 500ms 检测 PowerPoint 放映窗口，
+    //    放映时工具栏自动贴屏幕最下方居中，结束放映后自动滑回任务栏上方并收起
     m_officeTimer = new QTimer(this);
     connect(m_officeTimer, &QTimer::timeout, this, &MainWindow::checkSlideshow);
-    m_officeTimer->start(1000);
+    m_officeTimer->start(500);
     checkSlideshow();
 
-    // 放映期间每 500ms 从 PowerPoint COM 刷新页码（翻页条显示 当前页/总页数）
-    m_slideInfoTimer = new QTimer(this);
-    m_slideInfoTimer->setInterval(500);
-    connect(m_slideInfoTimer, &QTimer::timeout, this, &MainWindow::updateSlideInfo);
+    // 放映页码后台轮询线程：每 500ms 从 PowerPoint COM 取页码，翻页条显示 当前页/总页数
+    // COM 调用在独立线程执行，PowerPoint 忙碌时也不会卡死批注层/工具栏
+    m_poller = new SlidePoller(this);
+    m_poller->start(QThread::LowPriority);
 
     // 6) 初始为鼠标模式（批注层穿透）；工具栏启动即贴边收起，两侧箭头可展开
     m_overlay->show();
@@ -315,24 +404,21 @@ void MainWindow::checkSlideshow() {
         m_slideshow = present;
         if (m_toolbar) m_toolbar->setSlideshowMode(present);
         if (m_overlay) {
-            // 放映开始：清空历史墨迹，按页重新记录；放映结束：全部淡出清空
+            // 放映开始：清空历史墨迹，按页重新记录；放映结束：全部淡出清空并切回鼠标
             if (present) m_overlay->resetInk();
-            else m_overlay->fadeOutAll();
+            else {
+                m_overlay->fadeOutAll();
+                applyTool(Tool::Cursor);
+            }
         }
     } else {
         m_debounceCount = 0;
         m_debounceDetect = present;
     }
-    if (m_slideInfoTimer) {
-        if (m_slideshow && !m_slideInfoTimer->isActive()) {
-            m_slideInfoTimer->start();
-            updateSlideInfo();
-        } else if (!m_slideshow && m_slideInfoTimer->isActive()) {
-            m_slideInfoTimer->stop();
-        }
-    }
+    // 页码轮询只在放映期间激活（后台线程，COM 不占 GUI）
+    if (m_poller) m_poller->active.store(present);
     // 置顶看门狗：放映窗口等 TOPMOST 窗口创建得更晚会盖住批注层/工具栏，
-    // 每秒按固定次序重申置顶，保证批注层、工具栏、翻页条同时可见可用
+    // 每 500ms 按固定次序重申置顶，保证批注层、工具栏、翻页条同时可见可用
     pinZOrder();
 #endif
 }
@@ -347,133 +433,46 @@ quintptr MainWindow::findSlideshowWindow() {
 #endif
 }
 
-// 从 PowerPoint（或 WPS 演示）COM 读取放映中的当前页/总页数；不在放映或无 COM 时返回 false
-bool MainWindow::fetchSlideInfo(int &cur, int &total) {
-#ifdef Q_OS_WIN
-    static const bool comOk = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
-    Q_UNUSED(comOk);
-    const wchar_t *progids[] = {L"PowerPoint.Application", L"KWPP.Application"};
-    for (const wchar_t *progid : progids) {
-        CLSID clsid;
-        if (FAILED(CLSIDFromProgID(progid, &clsid))) continue;
-        IUnknown *unk = nullptr;
-        if (FAILED(GetActiveObject(clsid, nullptr, &unk))) continue;
-        ComDisp app;
-        const HRESULT hr = unk->QueryInterface(IID_IDispatch, reinterpret_cast<void **>(&app.p));
-        unk->Release();
-        if (FAILED(hr) || !app.p) continue;
-        ComDisp shows;
-        if (!getDispatch(app.p, L"SlideShowWindows", shows) || !shows.p) continue;
-        int showCount = 0;
-        if (!getInt(shows.p, L"Count", showCount) || showCount < 1) continue;
-        ComDisp show;
-        if (!getDispatchAt(shows.p, L"Item", 1, show) || !show.p) continue;
-        ComDisp view;
-        ComDisp pres;
-        if (!getDispatch(show.p, L"View", view) || !view.p) continue;
-        if (!getDispatch(show.p, L"Presentation", pres) || !pres.p) continue;
-        ComDisp slides;
-        if (!getDispatch(pres.p, L"Slides", slides) || !slides.p) continue;
-        int pos = 0;
-        int n = 0;
-        if (!getInt(view.p, L"CurrentShowPosition", pos)) continue;
-        if (!getInt(slides.p, L"Count", n)) continue;
-        if (pos < 1 || n < 1) continue;
-        cur = pos;
-        total = n;
-        return true;
-    }
-    debugLogMain("fetchSlideInfo: no COM slide info");
-    return false;
-#else
-    Q_UNUSED(cur)
-    Q_UNUSED(total)
-    return false;
-#endif
-}
-
-void MainWindow::updateSlideInfo() {
+void MainWindow::onSlideInfo(int cur, int total) {
     if (!m_slideshow || !m_toolbar) return;
-    int cur = 0;
-    int total = 0;
-    bool ok = fetchSlideInfo(cur, total);
-    // 测试钩子（仅调试模式）：bin\WGR_TEST_SLIDE 内容形如 "2/5" 时充当假页码，
-    // 用于在无 PowerPoint COM 的环境（放映模拟器）回归按页墨迹逻辑
-    if (!ok && QFile(QCoreApplication::applicationDirPath() + "/WGR_DEBUG").exists()) {
-        QFile tf(QCoreApplication::applicationDirPath() + "/WGR_TEST_SLIDE");
-        if (tf.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            const QStringList parts = QString::fromUtf8(tf.readLine()).trimmed().split('/');
-            cur = parts.value(0).toInt();
-            total = parts.value(1).toInt();
-            if (total < 1) total = 1;
-            if (cur >= 1) {
-                ok = true;
-                debugLogMain(QString("fake slide info: %1/%2").arg(cur).arg(total));
-            }
-        }
-    }
-    if (ok) {
-        m_toolbar->setPageInfo(cur, total);
-        // 按页墨迹：页码变化时切换墨迹桶（旧页墨迹入库，新页墨迹重现）
-        if (m_overlay) m_overlay->setSlideIndex(cur);
-        debugLogMain(QString("slide info: %1/%2").arg(cur).arg(total));
-    }
+    m_toolbar->setPageInfo(cur, total);
+    // 按页墨迹：页码变化时切换墨迹桶（旧页墨迹入库，新页墨迹重现）
+    if (m_overlay) m_overlay->setSlideIndex(cur);
+    debugLogMain(QString("slide info: %1/%2").arg(cur).arg(total));
 }
 
 void MainWindow::exitSlideshow() {
-#ifdef Q_OS_WIN
-    HWND h = reinterpret_cast<HWND>(m_showHwnd);
-    if (!h || !IsWindow(h)) {
-        m_showHwnd = findSlideshowWindow();
-        h = reinterpret_cast<HWND>(m_showHwnd);
+    // 真机 PowerPoint 不处理 PostMessage 投递的 Esc（实测没退出去）：改用真实按键注入
+    keybd_event(VK_ESCAPE, 0, 0, 0);
+    keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
+    debugLogMain("exitSlideshow: sent ESC");
+    // 兜底：600/1400ms 后若放映窗口仍在则补发真实 Esc（防抖期间模式不会来回横跳）
+    for (int i = 1; i <= 2; ++i) {
+        QTimer::singleShot(i == 1 ? 600 : 1400, this, [this] {
+            if (m_slideshow) return;                 // 已重新进入放映模式则不再补发
+            if (findSlideshowWindow() == 0) return;  // 放映窗口已关闭
+            keybd_event(VK_ESCAPE, 0, 0, 0);
+            keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
+            debugLogMain("exitSlideshow: retry ESC");
+        });
     }
-    if (h && IsWindow(h)) {
-        // 向放映窗口发送 Esc，结束放映
-        PostMessageW(h, WM_KEYDOWN, VK_ESCAPE, 0);
-        PostMessageW(h, WM_KEYUP, VK_ESCAPE, 0);
-        debugLogMain("exitSlideshow: sent ESC");
-        // 真机 PowerPoint 可能不响应一次性投递的 Esc 且窗口关闭有延迟：
-        // 600ms/1400ms 后窗口仍在则补发 Esc，抢在看门狗防抖回切之前关闭放映
-        const HWND hh = h;
-        for (int i = 1; i <= 2; ++i) {
-            QTimer::singleShot(i == 1 ? 600 : 1400, this, [this, hh] {
-                if (m_slideshow) return;    // 已重新进入放映模式，不再补发
-                if (!IsWindow(hh)) return;  // 放映窗口已关闭
-                PostMessageW(hh, WM_KEYDOWN, VK_ESCAPE, 0);
-                PostMessageW(hh, WM_KEYUP, VK_ESCAPE, 0);
-                debugLogMain("exitSlideshow: retry ESC");
-            });
-        }
-    }
-#endif
     m_showHwnd = 0;
     m_slideshow = false;
+    m_debounceCount = 0;
+    m_debounceDetect = false;
     if (m_toolbar) m_toolbar->setSlideshowMode(false);
-    // 主动退出放映（点退出按钮）：全部墨迹淡出清空；
-    // 用户自己按 Esc 退出的路径由 checkSlideshow 看门狗兜底，二者重复调用幂等
+    // 退出放映收尾：全部墨迹淡出清空 + 自动切回鼠标模式；批注栏由 setSlideshowMode(false) 收起
     if (m_overlay) m_overlay->fadeOutAll();
+    applyTool(Tool::Cursor);
 }
 
 void MainWindow::flipSlide(int delta) {
-#ifdef Q_OS_WIN
-    HWND h = reinterpret_cast<HWND>(m_showHwnd);
-    if (!h || !IsWindow(h)) {
-        m_showHwnd = findSlideshowWindow();
-        h = reinterpret_cast<HWND>(m_showHwnd);
-    }
-    if (!h || !IsWindow(h)) {
-        debugLogMain(QString("flipSlide(%1): no slideshow window").arg(delta));
-        return;
-    }
-    // 与放映窗口交互的按键用 PostMessage（Esc 已实测可行）：
-    // 下一页 = →；上一页 = ←。PowerPoint 放映响应方向键翻页。
+    // 真机 PowerPoint 不处理 PostMessage 投递的按键（模拟器收、真机直接丢弃）：
+    // 改用全局真实按键注入；放映时 PowerPoint 是前台窗口，WGR 浮窗均不抢焦点
     const WORD vk = delta > 0 ? VK_RIGHT : VK_LEFT;
-    PostMessageW(h, WM_KEYDOWN, vk, 0);
-    PostMessageW(h, WM_KEYUP, vk, 0);
+    keybd_event(vk, 0, 0, 0);
+    keybd_event(vk, 0, KEYEVENTF_KEYUP, 0);
     debugLogMain(QString("flipSlide(%1): sent key").arg(delta));
-    // 翻页后立刻刷新页码（不等 500ms 轮询）
-    QTimer::singleShot(200, this, &MainWindow::updateSlideInfo);
-#endif
 }
 
 void MainWindow::applyTool(Tool t) {

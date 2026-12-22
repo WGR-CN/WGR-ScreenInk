@@ -1,5 +1,6 @@
 #pragma once
 // WGR - Writing Glass Realtime | 开发者：WGR
+#include <atomic>
 #include <QObject>
 #include "Common.h"
 
@@ -29,7 +30,7 @@ private slots:
     void checkSlideshow();      // 轮询 Office 放映窗口，自动进入/退出放映模式
     void exitSlideshow();       // 向放映窗口发送 Esc，结束放映
     void flipSlide(int delta);  // 向放映窗口发送翻页键：+1 下一页 / -1 上一页
-    void updateSlideInfo();     // 从 PowerPoint COM 取当前页/总页数并刷新翻页条
+    void onSlideInfo(int cur, int total); // 后台线程取回页码后刷新翻页条与按页墨迹
 
 private:
     QString settingsPath() const;
@@ -37,17 +38,20 @@ private:
     void raiseTopmost(QWidget *w);
     void setAutostart(bool on); // 开机自启：HKCU Run 键 + settings.ini 记录
     quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
-    bool fetchSlideInfo(int &cur, int &total); // PowerPoint/WPS COM 读取放映页码
     void pinZOrder();           // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
     int m_debounceCount = 0;    // 放映状态防抖：连续 2 个检测周期一致才切换模式
     bool m_debounceDetect = false; // 防抖期间缓存的检测结果
+
+    // 放映页码后台轮询线程：COM 调用绝不占用 GUI 线程，
+    // PowerPoint 忙碌（渲染墨迹/弹窗）时界面不再被卡死
+    class SlidePoller;
+    SlidePoller *m_poller = nullptr;
 
     Overlay *m_overlay = nullptr;
     Toolbar *m_toolbar = nullptr;
     QSystemTrayIcon *m_tray = nullptr;
     QMenu *m_trayMenu = nullptr;
     QTimer *m_officeTimer = nullptr;
-    QTimer *m_slideInfoTimer = nullptr; // 放映期间每 500ms 刷新页码
     Tool m_lastDrawTool = Tool::Pen;
     bool m_slideshow = false;
     quintptr m_showHwnd = 0;    // 当前 PowerPoint 放映窗口句柄

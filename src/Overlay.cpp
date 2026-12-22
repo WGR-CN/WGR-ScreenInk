@@ -91,9 +91,11 @@ void Overlay::setInputPassthrough(bool on) {
     const LONG_PTR neu = on ? (ex | WS_EX_TRANSPARENT) : (ex & ~WS_EX_TRANSPARENT);
     if (neu != ex) {
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, neu);
-        // 扩展样式的变更必须触发一次框架重算，否则对鼠标命中测试可能不生效
+        // 扩展样式的变更必须触发一次框架重算，否则对鼠标命中测试可能不生效；
+        // SWP_NOZORDER 必须带上：不带时 z 序参数为 nullptr 会让窗口跳到所在 TOPMOST 组顶端，
+        // 盖住工具栏/翻页条，导致画笔模式下点翻页条、工具栏无响应
         SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER | SWP_FRAMECHANGED);
     }
 }
 

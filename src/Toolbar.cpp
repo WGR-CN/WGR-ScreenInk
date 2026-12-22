@@ -712,17 +712,13 @@ void Toolbar::resizeEvent(QResizeEvent *e) {
 }
 
 void Toolbar::mousePressEvent(QMouseEvent *e) {
-    if (e->button() == Qt::LeftButton) {
-        m_dragging = true;
-        m_dragOffset = e->globalPosition().toPoint() - frameGeometry().topLeft();
-    }
+    // 批注栏固定位置不可拖动：授课/投影场景防误拖，位置由程序统一管理
+    Q_UNUSED(e)
 }
 
 void Toolbar::mouseMoveEvent(QMouseEvent *e) {
-    if (m_dragging && (e->buttons() & Qt::LeftButton))
-        move(e->globalPosition().toPoint() - m_dragOffset);
+    Q_UNUSED(e)
 }
 
 void Toolbar::mouseReleaseEvent(QMouseEvent *) {
-    m_dragging = false;
 }
