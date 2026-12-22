@@ -1,0 +1,537 @@
+// WGR - Writing Glass Realtime | 开发者：WGR | GPL-3.0-or-later
+#include "Toolbar.h"
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+#include <QAbstractAnimation>
+#include <QButtonGroup>
+#include <QColorDialog>
+#include <QEasingCurve>
+#include <QEnterEvent>
+#include <QFrame>
+#include <QGraphicsDropShadowEffect>
+#include <QGuiApplication>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QParallelAnimationGroup>
+#include <QPropertyAnimation>
+#include <QResizeEvent>
+#include <QScreen>
+#include <QSlider>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <functional>
+
+// 液态玻璃：半透明白色渐变 + 1px 高光边 + 顶部镜面反光线 + 柔和投影
+static const char *kGlassStyle = R"(
+QFrame#glass {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                                stop:0 rgba(255,255,255,196), stop:1 rgba(255,255,255,140));
+    border: 1px solid rgba(255,255,255,150);
+    border-radius: 18px;
+}
+QFrame#glare { background: rgba(255,255,255,180); border: none; }
+QFrame[sep="true"] { background: rgba(0,0,0,28); min-width: 1px; max-width: 1px; }
+QFrame#seg { background: rgba(0,0,0,26); border-radius: 14px; }
+QFrame#indicator { background: rgba(47,123,255,236); border-radius: 12px; }
+QToolButton { background: transparent; color: #1D1D1F; border: none; border-radius: 13px;
+              padding: 5px 12px; font-family: "Microsoft YaHei UI"; font-size: 12px; }
+QToolButton:hover { background: rgba(255,255,255,150); }
+QToolButton:pressed { background: rgba(0,0,0,24); }
+QToolButton:checked { background: transparent; color: #FFFFFF; }
+QToolButton:disabled { color: rgba(0,0,0,70); }
+QToolButton[swatch="true"] { padding: 0; border-radius: 11px; min-width: 22px; max-width: 22px;
+                             min-height: 22px; max-height: 22px; border: 2px solid rgba(255,255,255,0); }
+QToolButton[swatch="true"]:hover { border: 2px solid rgba(255,255,255,140); }
+QToolButton[swatch="true"]:checked { border: 2px solid #FFFFFF; }
+QSlider::groove:horizontal { height: 4px; background: rgba(0,0,0,36); border-radius: 2px; }
+QSlider::sub-page:horizontal { background: rgba(47,123,255,200); border-radius: 2px; }
+QSlider::handle:horizontal { width: 16px; margin: -6px 0; border-radius: 8px; background: #FFFFFF;
+                             border: 1px solid rgba(0,0,0,40); }
+QLabel { color: rgba(0,0,0,125); font-family: "Microsoft YaHei UI"; font-size: 11px; }
+)";
+
+// 屏幕左右边缘的“向内小箭头”：工具栏收起后显示，点一下即可从底部淡入恢复
+class EdgeHandle : public QWidget {
+public:
+    EdgeHandle(const QString &arrow, QWidget *parent)
+        : QWidget(parent, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
+                        | Qt::NoDropShadowWindowHint) {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setFixedSize(22, 88);
+        setCursor(Qt::PointingHandCursor);
+        setToolTip("点击展开 WGR 工具栏");
+        m_arrow = arrow;
+    }
+
+    void placeEdge(bool leftSide) {
+        if (QScreen *s = QGuiApplication::primaryScreen()) {
+            const QRect g = s->geometry();
+            move(leftSide ? g.left() : g.right() - width() + 1, g.center().y() - height() / 2);
+        }
+    }
+
+    std::function<void()> onClicked;
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPainterPath path;
+        path.addRoundedRect(QRectF(rect()).adjusted(2, 2, -2, -2), 11, 11);
+        QColor bg = m_hover ? QColor(40, 44, 54, 215) : QColor(24, 26, 32, 175);
+        p.fillPath(path, bg);
+        p.setPen(QPen(QColor(255, 255, 255, m_hover ? 150 : 80), 1));
+        p.drawPath(path);
+        p.setPen(QColor(255, 255, 255, m_hover ? 240 : 200));
+        QFont f = p.font();
+        f.setPixelSize(15);
+        f.setBold(true);
+        p.setFont(f);
+        p.drawText(rect(), Qt::AlignCenter, m_arrow);
+    }
+
+    void mousePressEvent(QMouseEvent *e) override {
+        if (e->button() == Qt::LeftButton && onClicked) onClicked();
+    }
+
+    void enterEvent(QEnterEvent *) override { m_hover = true; update(); }
+    void leaveEvent(QEvent *) override { m_hover = false; update(); }
+
+private:
+    QString m_arrow;
+    bool m_hover = false;
+};
+
+Toolbar::Toolbar(QWidget *parent)
+    : QWidget(parent, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
+                        | Qt::NoDropShadowWindowHint) {
+    setAttribute(Qt::WA_TranslucentBackground);
+    setAttribute(Qt::WA_NoSystemBackground);
+    setWindowTitle("WGR 工具栏");
+    setMouseTracking(true);
+
+    // 外层留白给投影使用
+    auto *outer = new QVBoxLayout(this);
+    outer->setContentsMargins(22, 18, 22, 26);
+    outer->setSpacing(0);
+
+    m_panel = new QFrame(this);
+    m_panel->setObjectName("glass");
+    m_panel->setStyleSheet(kGlassStyle);
+    auto *shadow = new QGraphicsDropShadowEffect(this);
+    shadow->setBlurRadius(28);
+    shadow->setOffset(0, 6);
+    shadow->setColor(QColor(0, 0, 0, 90));
+    m_panel->setGraphicsEffect(shadow);
+    outer->addWidget(m_panel);
+
+    auto *panelLay = new QVBoxLayout(m_panel);
+    panelLay->setContentsMargins(10, 1, 10, 6);
+    panelLay->setSpacing(0);
+
+    // 顶部镜面反光线
+    auto *glareRow = new QHBoxLayout;
+    glareRow->setContentsMargins(20, 0, 20, 0);
+    auto *glare = new QFrame;
+    glare->setObjectName("glare");
+    glare->setFixedHeight(1);
+    glareRow->addWidget(glare);
+    panelLay->addLayout(glareRow);
+
+    auto *lay = new QHBoxLayout;
+    lay->setContentsMargins(6, 2, 6, 0);
+    lay->setSpacing(3);
+    panelLay->addLayout(lay);
+
+    m_toolGroup = new QButtonGroup(this);
+    m_toolGroup->setExclusive(true);
+    connect(m_toolGroup, &QButtonGroup::idClicked, this, &Toolbar::toolSelected);
+
+    // 工具分段控件：内凹轨道 + 可滑动的蓝色胶囊指示条
+    m_toolContainer = new QFrame(m_panel);
+    m_toolContainer->setObjectName("seg");
+    auto *segLay = new QHBoxLayout(m_toolContainer);
+    segLay->setContentsMargins(3, 3, 3, 3);
+    segLay->setSpacing(2);
+    m_indicator = new QFrame(m_toolContainer);
+    m_indicator->setObjectName("indicator");
+    m_indicator->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+    QToolButton *btnCursor = makeToolButton("鼠标", Tool::Cursor, "鼠标模式：批注层穿透，正常操作其他程序（Ctrl+Alt+D 切换）");
+    QToolButton *btnPen = makeToolButton("画笔", Tool::Pen, "画笔（Ctrl+Alt+D 切换批注）");
+    QToolButton *btnHl = makeToolButton("荧光笔", Tool::Highlighter, "荧光笔：半透明高亮");
+    QToolButton *btnEraser = makeToolButton("橡皮", Tool::Eraser, "橡皮擦：整笔删除，可撤销");
+    for (QToolButton *b : {btnCursor, btnPen, btnHl, btnEraser}) {
+        b->setFocusPolicy(Qt::NoFocus);
+        segLay->addWidget(b);
+        b->raise();
+    }
+    m_indicator->lower();
+    btnCursor->setChecked(true);
+    lay->addWidget(m_toolContainer);
+
+    m_undoBtn = makeActionButton("撤销", "撤销 (Ctrl+Z)");
+    m_redoBtn = makeActionButton("重做", "重做 (Ctrl+Y)");
+    QToolButton *btnClear = makeActionButton("清屏", "清空全部批注 (Delete)，可撤销");
+    QToolButton *btnQuit = makeActionButton("退出", "退出 WGR");
+    m_undoBtn->setEnabled(false);
+    m_redoBtn->setEnabled(false);
+    connect(m_undoBtn, &QToolButton::clicked, this, &Toolbar::undoRequested);
+    connect(m_redoBtn, &QToolButton::clicked, this, &Toolbar::redoRequested);
+    connect(btnClear, &QToolButton::clicked, this, &Toolbar::clearRequested);
+    connect(btnQuit, &QToolButton::clicked, this, &Toolbar::quitRequested);
+
+    lay->addWidget(makeSeparator());
+    for (QToolButton *b : {m_undoBtn, m_redoBtn, btnClear}) {
+        b->setFocusPolicy(Qt::NoFocus);
+        lay->addWidget(b);
+    }
+    lay->addWidget(makeSeparator());
+    for (const char *c : {"#FF3B30", "#FF9F0A", "#FFD60A", "#30D158", "#0A84FF", "#FFFFFF", "#000000"})
+        lay->addWidget(makeColorButton(QColor(c)));
+    m_moreColor = makeActionButton("…", "自定义颜色");
+    m_moreColor->setFocusPolicy(Qt::NoFocus);
+    connect(m_moreColor, &QToolButton::clicked, this, [this] {
+        const QColor c = QColorDialog::getColor(m_color, this, "选择画笔颜色");
+        if (c.isValid()) {
+            m_color = c;
+            refreshColorHighlight();
+            emit colorSelected(c);
+        }
+    });
+    lay->addWidget(m_moreColor);
+    lay->addWidget(makeSeparator());
+    auto *widthLabel = new QLabel("粗细");
+    lay->addWidget(widthLabel);
+    m_widthSlider = new QSlider(Qt::Horizontal);
+    m_widthSlider->setRange(1, 20);
+    m_widthSlider->setValue(4);
+    m_widthSlider->setFixedWidth(96);
+    m_widthSlider->setToolTip("画笔粗细");
+    m_widthSlider->setFocusPolicy(Qt::NoFocus);
+    connect(m_widthSlider, &QSlider::valueChanged, this, [this](int v) {
+        emit widthSelected(qreal(v));
+    });
+    lay->addWidget(m_widthSlider);
+    QToolButton *btnCollapse = makeActionButton("收起", "收起工具栏：屏幕左右两侧边缘可重新展开");
+    btnCollapse->setFocusPolicy(Qt::NoFocus);
+    connect(btnCollapse, &QToolButton::clicked, this, &Toolbar::collapse);
+    lay->addWidget(btnCollapse);
+    lay->addWidget(makeSeparator());
+    lay->addWidget(btnQuit);
+    // Office 放映模式专用：最右侧多出“退出放映”按钮（平时隐藏）
+    m_exitShowBtn = makeActionButton("退出放映", "结束 PowerPoint 放映（相当于按 Esc）");
+    m_exitShowBtn->setFocusPolicy(Qt::NoFocus);
+    m_exitShowBtn->hide();
+    connect(m_exitShowBtn, &QToolButton::clicked, this, &Toolbar::exitSlideshowRequested);
+    lay->addWidget(m_exitShowBtn);
+
+    refreshColorHighlight();
+
+    // 屏幕两侧的向内箭头（收起时显示）
+    m_leftHandle = new EdgeHandle("›", this);
+    m_rightHandle = new EdgeHandle("‹", this);
+    m_leftHandle->onClicked = [this] { expand(); };
+    m_rightHandle->onClicked = [this] { expand(); };
+}
+
+QToolButton *Toolbar::makeToolButton(const QString &text, Tool tool, const QString &tip) {
+    auto *b = new QToolButton(m_toolContainer);
+    b->setText(text);
+    b->setCheckable(true);
+    b->setToolTip(tip);
+    b->setCursor(Qt::PointingHandCursor);
+    m_toolGroup->addButton(b, static_cast<int>(tool));
+    m_toolButtons.insert(static_cast<int>(tool), b);
+    return b;
+}
+
+QToolButton *Toolbar::makeActionButton(const QString &text, const QString &tip) {
+    auto *b = new QToolButton(m_panel);
+    b->setText(text);
+    b->setToolTip(tip);
+    b->setCursor(Qt::PointingHandCursor);
+    return b;
+}
+
+QFrame *Toolbar::makeSeparator() {
+    auto *s = new QFrame(m_panel);
+    s->setProperty("sep", true);
+    s->setFrameShape(QFrame::VLine);
+    s->setFixedWidth(1);
+    return s;
+}
+
+QToolButton *Toolbar::makeColorButton(const QColor &c) {
+    auto *b = new QToolButton(m_panel);
+    b->setProperty("swatch", true);
+    b->setCheckable(true);
+    b->setAutoExclusive(true);
+    b->setCursor(Qt::PointingHandCursor);
+    b->setToolTip(c.name());
+    b->setStyleSheet(QString("QToolButton { background: %1; }").arg(c.name()));
+    m_colorButtons.insert(b, c);
+    if (c == m_color) b->setChecked(true);
+    connect(b, &QToolButton::clicked, this, [this, c] {
+        m_color = c;
+        emit colorSelected(c);
+    });
+    return b;
+}
+
+void Toolbar::refreshColorHighlight() {
+    for (auto it = m_colorButtons.begin(); it != m_colorButtons.end(); ++it)
+        it.key()->setChecked(it.value() == m_color);
+}
+
+void Toolbar::positionIndicator(bool animate) {
+    QToolButton *b = m_toolButtons.value(static_cast<int>(m_active));
+    if (!b) return;
+    const QRect target = b->geometry();
+    if (m_indicator->geometry() != target) {
+        if (animate) {
+            auto *a = new QPropertyAnimation(m_indicator, "geometry", this);
+            a->setDuration(180);
+            a->setEasingCurve(QEasingCurve::OutCubic);
+            a->setEndValue(target);
+            a->start(QAbstractAnimation::DeleteWhenStopped);
+        } else {
+            m_indicator->setGeometry(target);
+        }
+    }
+    m_indicator->lower();
+    for (QToolButton *btn : m_toolButtons) btn->raise();
+}
+
+void Toolbar::setActive(Tool t) {
+    m_active = t;
+    if (auto *b = m_toolGroup->button(static_cast<int>(t))) b->setChecked(true);
+    positionIndicator(true);
+}
+
+void Toolbar::setColor(const QColor &c) {
+    m_color = c;
+    refreshColorHighlight();
+}
+
+void Toolbar::setWidth(qreal w) {
+    if (!m_widthSlider) return;
+    m_widthSlider->blockSignals(true);
+    m_widthSlider->setValue(int(w));
+    m_widthSlider->blockSignals(false);
+}
+
+void Toolbar::setUndoRedo(bool undo, bool redo) {
+    if (m_undoBtn) m_undoBtn->setEnabled(undo);
+    if (m_redoBtn) m_redoBtn->setEnabled(redo);
+}
+
+QPoint Toolbar::bottomCenterPos() const {
+    QScreen *s = QGuiApplication::primaryScreen();
+    if (!s) return pos();
+    // availableGeometry 的底部即任务栏上沿；窗口底部 26px 是投影留白
+    const QRect a = s->availableGeometry();
+    return QPoint(a.center().x() - width() / 2, a.bottom() + 1 - 10 - height() + 26);
+}
+
+QPoint Toolbar::bottomEdgePos() const {
+    QScreen *s = QGuiApplication::primaryScreen();
+    if (!s) return pos();
+    // 放映时全屏无任务栏：让玻璃面板底边紧贴屏幕最下沿
+    const QRect g = s->geometry();
+    return QPoint(g.center().x() - width() / 2, g.bottom() - height() + 26);
+}
+
+void Toolbar::placeBottomCenter() {
+    adjustSize();
+    move(bottomCenterPos());
+}
+
+void Toolbar::placeBottomEdge() {
+    adjustSize();
+    move(bottomEdgePos());
+}
+
+void Toolbar::slideTo(const QPoint &target) {
+    if (pos() == target) return;
+    auto *a = new QPropertyAnimation(this, "pos", this);
+    a->setDuration(320);
+    a->setEndValue(target);
+    a->setEasingCurve(QEasingCurve::OutCubic);
+    a->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void Toolbar::setSlideshowMode(bool on) {
+    if (on == m_slideshow) return;
+    m_slideshow = on;
+    if (on && !m_hasNormalPos) {
+        m_normalPos = m_collapsed ? m_posBeforeCollapse : pos();
+        m_hasNormalPos = true;
+    }
+    m_exitShowBtn->setVisible(on);
+    if (m_collapsed) {
+        // 收起状态下只更新状态，展开时按最新模式重新定位
+        if (!on) m_hasNormalPos = false;
+        m_modeChanged = true;
+        return;
+    }
+    // 布局失效是异步的：立即 adjustSize 会拿到旧宽度（按钮隐藏后窗口留空玻璃）。
+    // 等事件循环处理完 LayoutRequest 后，再按新宽度调整尺寸并定位。
+    QTimer::singleShot(0, this, [this, on] {
+        adjustSize();
+        if (on) {
+            slideTo(bottomEdgePos());
+            raise();
+        } else {
+            slideTo(bottomCenterPos());
+            m_hasNormalPos = false;
+        }
+    });
+}
+
+void Toolbar::showHandles() {
+    if (m_leftHandle) {
+        m_leftHandle->placeEdge(true);
+        m_leftHandle->show();
+        m_leftHandle->raise();
+    }
+    if (m_rightHandle) {
+        m_rightHandle->placeEdge(false);
+        m_rightHandle->show();
+        m_rightHandle->raise();
+    }
+}
+
+void Toolbar::hideHandles() {
+    if (m_leftHandle) m_leftHandle->hide();
+    if (m_rightHandle) m_rightHandle->hide();
+}
+
+void Toolbar::enforceTopmost() {
+#ifdef Q_OS_WIN
+    // PowerPoint 放映窗口也是 TOPMOST 且通常后创建，会把本窗口压下去；
+    // 由 MainWindow 每秒调用，重新声明 TOPMOST（不移动、不改尺寸、不抢焦点）
+    const auto pin = [](QWidget *w) {
+        if (!w || !w->isVisible()) return;
+        SetWindowPos(reinterpret_cast<HWND>(w->winId()), HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    };
+    pin(this);
+    pin(m_leftHandle);
+    pin(m_rightHandle);
+#endif
+}
+
+void Toolbar::collapse() {
+    if (!isVisible() || m_collapsed) return;
+    m_collapsed = true;
+    m_posBeforeCollapse = pos();
+    auto *slide = new QPropertyAnimation(this, "pos", this);
+    slide->setDuration(260);
+    slide->setEasingCurve(QEasingCurve::InCubic);
+    slide->setEndValue(pos() + QPoint(0, 44));
+    auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
+    fade->setDuration(240);
+    fade->setStartValue(windowOpacity() <= 0.0 ? 1.0 : windowOpacity());
+    fade->setEndValue(0.0);
+    fade->setEasingCurve(QEasingCurve::InCubic);
+    auto *group = new QParallelAnimationGroup(this);
+    group->addAnimation(slide);
+    group->addAnimation(fade);
+    connect(group, &QParallelAnimationGroup::finished, this, [this] {
+        hide();
+        setWindowOpacity(1.0);
+        showHandles();
+    });
+    group->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void Toolbar::expand() {
+    if (!m_collapsed) return;
+    m_collapsed = false;
+    hideHandles();
+    show();
+    // 布局刷新宽度后再定位与动画，避免收起期间宽度变化导致中心偏移
+    QTimer::singleShot(0, this, [this] {
+        adjustSize();
+        QPoint target = m_posBeforeCollapse;
+        if (m_slideshow) target = bottomEdgePos();
+        else if (m_modeChanged) { target = bottomCenterPos(); m_hasNormalPos = false; }
+        m_modeChanged = false;
+        move(target.x(), target.y() + 30);
+        setWindowOpacity(0.0);
+        auto *slide = new QPropertyAnimation(this, "pos", this);
+        slide->setDuration(300);
+        slide->setEasingCurve(QEasingCurve::OutCubic);
+        slide->setEndValue(target);
+        auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
+        fade->setDuration(260);
+        fade->setStartValue(0.0);
+        fade->setEndValue(1.0);
+        fade->setEasingCurve(QEasingCurve::OutCubic);
+        auto *group = new QParallelAnimationGroup(this);
+        group->addAnimation(slide);
+        group->addAnimation(fade);
+        group->start(QAbstractAnimation::DeleteWhenStopped);
+        raise();
+    });
+}
+
+void Toolbar::showAnimated() {
+    if (isVisible()) {
+        raise();
+        return;
+    }
+    show();
+    const QPoint target = pos();
+    move(target.x(), target.y() + 28);
+    setWindowOpacity(0.0);
+
+    auto *slide = new QPropertyAnimation(this, "pos", this);
+    slide->setDuration(280);
+    slide->setEndValue(target);
+    slide->setEasingCurve(QEasingCurve::OutCubic);
+    slide->start(QAbstractAnimation::DeleteWhenStopped);
+
+    auto *fade = new QPropertyAnimation(this, "windowOpacity", this);
+    fade->setDuration(240);
+    fade->setStartValue(0.0);
+    fade->setEndValue(1.0);
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
+
+    // 布局完成后把指示条放到当前位置（不播放动画）
+    QTimer::singleShot(0, this, [this] { positionIndicator(false); });
+}
+
+void Toolbar::resizeEvent(QResizeEvent *e) {
+    QWidget::resizeEvent(e);
+    positionIndicator(false);
+}
+
+void Toolbar::mousePressEvent(QMouseEvent *e) {
+    if (e->button() == Qt::LeftButton) {
+        m_dragging = true;
+        m_dragOffset = e->globalPosition().toPoint() - frameGeometry().topLeft();
+    }
+}
+
+void Toolbar::mouseMoveEvent(QMouseEvent *e) {
+    if (m_dragging && (e->buttons() & Qt::LeftButton))
+        move(e->globalPosition().toPoint() - m_dragOffset);
+}
+
+void Toolbar::mouseReleaseEvent(QMouseEvent *) {
+    m_dragging = false;
+}

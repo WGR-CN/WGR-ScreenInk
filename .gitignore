@@ -1,0 +1,7 @@
+# 构建产物与本地环境（不包含在源码仓库中）
+build/
+bin/
+settings.ini
+toolchain/
+*.pro.user
+test/*.exe

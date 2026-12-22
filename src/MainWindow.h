@@ -1,0 +1,45 @@
+#pragma once
+// WGR - Writing Glass Realtime | 开发者：WGR
+#include <QObject>
+#include "Common.h"
+
+class Overlay;
+class Toolbar;
+class QMenu;
+class QTimer;
+class QSystemTrayIcon;
+class QWidget;
+
+// 应用控制器：无可见主窗口，负责启动须知、批注层、工具栏与托盘的联动
+class MainWindow : public QObject {
+    Q_OBJECT
+public:
+    explicit MainWindow(QObject *parent = nullptr);
+    ~MainWindow() override;
+
+    // 弹出使用须知；返回 false 表示用户不同意，调用方应直接退出进程
+    bool start();
+
+private slots:
+    void applyTool(Tool t);
+    void onToolSelected(int tool);
+    void onToggleAnnotation();
+    void onStateChanged();
+    void onQuit();
+    void checkSlideshow();      // 轮询 Office 放映窗口，自动进入/退出放映模式
+    void exitSlideshow();       // 向放映窗口发送 Esc，结束放映
+
+private:
+    QString settingsPath() const;
+    void refocusOverlay();
+    void raiseTopmost(QWidget *w);
+
+    Overlay *m_overlay = nullptr;
+    Toolbar *m_toolbar = nullptr;
+    QSystemTrayIcon *m_tray = nullptr;
+    QMenu *m_trayMenu = nullptr;
+    QTimer *m_officeTimer = nullptr;
+    Tool m_lastDrawTool = Tool::Pen;
+    bool m_slideshow = false;
+    quintptr m_showHwnd = 0;    // 当前 PowerPoint 放映窗口句柄
+};
