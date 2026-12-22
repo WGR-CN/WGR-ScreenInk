@@ -341,11 +341,18 @@ Toolbar::Toolbar(QWidget *parent)
         emit widthSelected(qreal(v));
     });
     lay->addWidget(m_widthSlider);
+    // 最右端按钮按模式替换：普通=收起，放映=退出放映（同位互斥，放映中不提供收起）
     QToolButton *btnCollapse = makeActionButton("收起", "收起工具栏：屏幕左右两侧边缘可重新展开");
     btnCollapse->setFocusPolicy(Qt::NoFocus);
     connect(btnCollapse, &QToolButton::clicked, this, &Toolbar::collapse);
     lay->addWidget(btnCollapse);
-    // 不设任何退出按钮：投影场景下最右侧的“退出”极易误点，退出 WGR 只走托盘右键菜单
+    m_collapseBtn = btnCollapse;
+    m_exitShowBtn = makeActionButton("退出放映", "结束 PowerPoint 放映（相当于按 Esc）");
+    m_exitShowBtn->setFocusPolicy(Qt::NoFocus);
+    m_exitShowBtn->hide();
+    connect(m_exitShowBtn, &QToolButton::clicked, this, &Toolbar::exitSlideshowRequested);
+    lay->addWidget(m_exitShowBtn);
+    // WGR 本体的退出只走托盘右键菜单，工具栏不设退出按钮（投影场景极易误点）
 
     refreshColorHighlight();
 
@@ -514,6 +521,9 @@ void Toolbar::setSlideshowMode(bool on) {
         m_normalPos = m_collapsed ? m_posBeforeCollapse : pos();
         m_hasNormalPos = true;
     }
+    // 最右端按钮同位替换：普通模式显示"收起"，放映模式显示"退出放映"
+    if (m_collapseBtn) m_collapseBtn->setVisible(!on);
+    if (m_exitShowBtn) m_exitShowBtn->setVisible(on);
     if (m_pagerLeft) {
         if (on) {
             m_pagerLeft->placeEdge();

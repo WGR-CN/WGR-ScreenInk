@@ -78,6 +78,8 @@ private:
     QToolButton *m_redoBtn = nullptr;
     SlidePager *m_pagerLeft = nullptr;       // 放映时屏幕左缘的翻页条（▲/页码/▼）
     SlidePager *m_pagerRight = nullptr;      // 放映时屏幕右缘的翻页条
+    QToolButton *m_collapseBtn = nullptr;    // 最右端按钮（普通模式）：收起
+    QToolButton *m_exitShowBtn = nullptr;    // 最右端按钮（放映模式）：退出放映，与收起同位替换
     QColor m_color = QColor("#FF3B30");
     Tool m_active = Tool::Cursor;
     bool m_dragging = false;
