@@ -1,6 +1,7 @@
 #pragma once
 // WGR - Writing Glass Realtime | 开发者：WGR
 #include <QColor>
+#include <QHash>
 #include <QList>
 #include <QStack>
 #include <QWidget>
@@ -39,6 +40,13 @@ public slots:
     void redo();
     void clear();
 
+    // 放映按页墨迹：切换当前页（旧页墨迹入库，载入新页墨迹）
+    void setSlideIndex(int idx);
+    // 放映开始：清空全部墨迹与按页桶（新一轮放映从白板开始）
+    void resetInk();
+    // 放映结束：全部墨迹淡出清空
+    void fadeOutAll();
+
 signals:
     void changed();              // 笔画栈或工具状态变化（刷新撤销/重做按钮）
     void toolRequested(Tool t);  // Esc 请求切回鼠标模式
@@ -60,12 +68,19 @@ private:
         QList<Stroke> strokes;
         QList<int> indices;
     };
+    // 一页的墨迹快照：笔迹 + 独立撤销/重做栈
+    struct SlideInk {
+        QList<Stroke> strokes;
+        QStack<Action> undo;
+        QStack<Action> redo;
+    };
 
     void applyAction(const Action &a, bool isUndo);
     void setInputPassthrough(bool on);
     void drawStroke(QPainter &p, const Stroke &s) const;
     void eraseAt(const QPointF &pos);
     void updateCursor();
+    void beginFade(const QList<Stroke> &ink);  // 旧墨迹淡出动画共用入口
 
     Tool m_tool = Tool::Cursor;
     QColor m_color = QColor("#FF3B30");
@@ -77,6 +92,10 @@ private:
     QList<Stroke> m_fading;      // 清屏时正在淡出的旧墨迹
     qreal m_inkOpacity = 1.0;
     QStack<Action> m_undo, m_redo;
+
+    // 按页墨迹桶：放映中每页独立保存笔迹与撤销栈；-1 = 桌面/未知页
+    QHash<int, SlideInk> m_slides;
+    int m_slideIndex = -1;
 
     Stroke m_current;
     bool m_drawing = false;

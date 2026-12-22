@@ -300,10 +300,76 @@ void Overlay::clear() {
     Action a;
     a.type = Clear;
     a.strokes = m_strokes;
-    m_fading = m_strokes;   // 旧墨迹先保留用于淡出动画
-    m_strokes.clear();
-    m_redo.clear();
     m_undo.push(a);
+    m_redo.clear();
+    beginFade(m_strokes);
+    m_strokes.clear();
+    update();
+    emit changed();
+}
+
+void Overlay::setSlideIndex(int idx) {
+    if (idx == m_slideIndex) return;
+    // 正在书写时翻页：丢弃未完成的当前笔迹（它属于旧页面，无法可靠归属）
+    if (m_drawing || m_erasing) {
+        m_drawing = false;
+        m_erasing = false;
+        m_current = Stroke();
+        m_pendingEraseStrokes.clear();
+        m_pendingEraseIndices.clear();
+    }
+    // 当前页墨迹与撤销栈存入桶，再取出目标页的
+    SlideInk bucket;
+    bucket.strokes = m_strokes;
+    bucket.undo = m_undo;
+    bucket.redo = m_redo;
+    m_slides.insert(m_slideIndex, bucket);
+    const SlideInk next = m_slides.value(idx);
+    m_strokes = next.strokes;
+    m_undo = next.undo;
+    m_redo = next.redo;
+    debugLog(QString("slideInk: page %1 -> %2 (saved %3, loaded %4)")
+                 .arg(m_slideIndex).arg(idx).arg(bucket.strokes.size()).arg(next.strokes.size()));
+    m_slideIndex = idx;
+    update();  // 全屏重绘：旧页墨迹消失、新页墨迹重现
+    emit changed();
+}
+
+void Overlay::resetInk() {
+    m_slides.clear();
+    m_slideIndex = -1;
+    m_strokes.clear();
+    m_fading.clear();
+    m_undo.clear();
+    m_redo.clear();
+    m_current = Stroke();
+    m_drawing = false;
+    m_erasing = false;
+    debugLog("resetInk: all buckets cleared (slideshow start)");
+    update();
+    emit changed();
+}
+
+void Overlay::fadeOutAll() {
+    m_slides.clear();
+    m_slideIndex = -1;
+    m_undo.clear();
+    m_redo.clear();
+    m_drawing = false;
+    m_erasing = false;
+    m_current = Stroke();
+    debugLog("fadeOutAll: slideshow end, fading all ink");
+    if (!m_strokes.isEmpty()) {
+        beginFade(m_strokes);
+        m_strokes.clear();
+    }
+    update();
+    emit changed();
+}
+
+void Overlay::beginFade(const QList<Stroke> &ink) {
+    if (ink.isEmpty()) return;
+    m_fading = ink;   // 旧墨迹先保留用于淡出动画
     // 过渡动画：墨迹在 280ms 内柔和淡出
     m_inkOpacity = 1.0;
     auto *anim = new QPropertyAnimation(this, "inkOpacity", this);
@@ -317,8 +383,6 @@ void Overlay::clear() {
         update();
     });
     anim->start(QAbstractAnimation::DeleteWhenStopped);
-    update();
-    emit changed();
 }
 
 void Overlay::keyPressEvent(QKeyEvent *e) {

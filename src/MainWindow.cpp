@@ -299,6 +299,11 @@ void MainWindow::checkSlideshow() {
     if (present != m_slideshow) {
         m_slideshow = present;
         if (m_toolbar) m_toolbar->setSlideshowMode(present);
+        if (m_overlay) {
+            // 放映开始：清空历史墨迹，按页重新记录；放映结束：全部淡出清空
+            if (present) m_overlay->resetInk();
+            else m_overlay->fadeOutAll();
+        }
     }
     if (m_slideInfoTimer) {
         if (present && !m_slideInfoTimer->isActive()) {
@@ -373,8 +378,26 @@ void MainWindow::updateSlideInfo() {
     if (!m_slideshow || !m_toolbar) return;
     int cur = 0;
     int total = 0;
-    if (fetchSlideInfo(cur, total)) {
+    bool ok = fetchSlideInfo(cur, total);
+    // 测试钩子（仅调试模式）：bin\WGR_TEST_SLIDE 内容形如 "2/5" 时充当假页码，
+    // 用于在无 PowerPoint COM 的环境（放映模拟器）回归按页墨迹逻辑
+    if (!ok && QFile(QCoreApplication::applicationDirPath() + "/WGR_DEBUG").exists()) {
+        QFile tf(QCoreApplication::applicationDirPath() + "/WGR_TEST_SLIDE");
+        if (tf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QStringList parts = QString::fromUtf8(tf.readLine()).trimmed().split('/');
+            cur = parts.value(0).toInt();
+            total = parts.value(1).toInt();
+            if (total < 1) total = 1;
+            if (cur >= 1) {
+                ok = true;
+                debugLogMain(QString("fake slide info: %1/%2").arg(cur).arg(total));
+            }
+        }
+    }
+    if (ok) {
         m_toolbar->setPageInfo(cur, total);
+        // 按页墨迹：页码变化时切换墨迹桶（旧页墨迹入库，新页墨迹重现）
+        if (m_overlay) m_overlay->setSlideIndex(cur);
         debugLogMain(QString("slide info: %1/%2").arg(cur).arg(total));
     }
 }
@@ -396,6 +419,9 @@ void MainWindow::exitSlideshow() {
     m_showHwnd = 0;
     m_slideshow = false;
     if (m_toolbar) m_toolbar->setSlideshowMode(false);
+    // 主动退出放映（点退出按钮）：全部墨迹淡出清空；
+    // 用户自己按 Esc 退出的路径由 checkSlideshow 看门狗兜底，二者重复调用幂等
+    if (m_overlay) m_overlay->fadeOutAll();
 }
 
 void MainWindow::flipSlide(int delta) {
