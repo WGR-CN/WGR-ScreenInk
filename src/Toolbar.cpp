@@ -114,6 +114,104 @@ private:
     bool m_hover = false;
 };
 
+// Office 放映模式：屏幕左右两侧的竖排翻页条——上 1/3 点上一页，中间显示 当前页/总页数，下 1/3 点下一页
+class SlidePager : public QWidget {
+public:
+    SlidePager(bool leftSide, QWidget *parent)
+        : QWidget(parent, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
+                        | Qt::NoDropShadowWindowHint),
+          m_left(leftSide) {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFixedSize(54, 168);
+        setMouseTracking(true);
+        setCursor(Qt::PointingHandCursor);
+        setToolTip("放映翻页：上=上一页，下=下一页");
+    }
+
+    void placeEdge() {
+        if (QScreen *s = QGuiApplication::primaryScreen()) {
+            const QRect g = s->geometry();
+            move(m_left ? g.left() + 2 : g.right() - width() + 1,
+                 g.center().y() - height() / 2);
+        }
+    }
+
+    void setPage(int current, int total) {
+        m_page = current;
+        m_total = total;
+        update();
+    }
+
+    std::function<void(int)> onFlip;   // +1 下一页 / -1 上一页
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPainterPath path;
+        path.addRoundedRect(QRectF(rect()).adjusted(2, 2, -2, -2), 14, 14);
+        p.fillPath(path, QColor(24, 26, 32, 205));
+        p.setPen(QPen(QColor(255, 255, 255, 110), 1));
+        p.drawPath(path);
+        const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
+        const qreal zone = r.height() / 3.0;
+
+        QFont f = p.font();
+        f.setPixelSize(19);
+        f.setBold(true);
+        p.setFont(f);
+        p.setPen(QColor(255, 255, 255, m_hoverUp ? 255 : 195));
+        p.drawText(QRectF(r.left(), r.top(), r.width(), zone), Qt::AlignCenter, "▲");
+        p.setPen(QColor(255, 255, 255, m_hoverDown ? 255 : 195));
+        p.drawText(QRectF(r.left(), r.top() + 2 * zone, r.width(), zone), Qt::AlignCenter, "▼");
+
+        // 中间页码
+        p.setPen(QPen(QColor(255, 255, 255, 55), 1));
+        p.drawLine(QPointF(r.left() + 8, r.top() + zone), QPointF(r.right() - 8, r.top() + zone));
+        p.drawLine(QPointF(r.left() + 8, r.top() + 2 * zone), QPointF(r.right() - 8, r.top() + 2 * zone));
+        p.setPen(QColor(255, 255, 255, 235));
+        QFont f2 = p.font();
+        f2.setPixelSize(13);
+        f2.setBold(false);
+        p.setFont(f2);
+        p.drawText(QRectF(r.left(), r.top() + zone, r.width(), zone), Qt::AlignCenter,
+                   m_total > 0 ? QString::number(m_page) + "/" + QString::number(m_total)
+                               : QStringLiteral("–"));
+    }
+
+    void mousePressEvent(QMouseEvent *e) override {
+        if (e->button() != Qt::LeftButton) return;
+        const qreal third = height() / 3.0;
+        if (e->position().y() < third) {
+            if (onFlip) onFlip(-1);
+        } else if (e->position().y() > 2 * third) {
+            if (onFlip) onFlip(1);
+        }
+    }
+
+    void mouseMoveEvent(QMouseEvent *e) override {
+        const qreal third = height() / 3.0;
+        const bool up = e->position().y() < third;
+        const bool down = e->position().y() > 2 * third;
+        if (up != m_hoverUp || down != m_hoverDown) {
+            m_hoverUp = up;
+            m_hoverDown = down;
+            update();
+        }
+    }
+
+    void enterEvent(QEnterEvent *) override { m_hoverUp = m_hoverDown = false; update(); }
+    void leaveEvent(QEvent *) override { m_hoverUp = m_hoverDown = false; update(); }
+
+private:
+    bool m_left = true;
+    int m_page = 0;
+    int m_total = 0;
+    bool m_hoverUp = false;
+    bool m_hoverDown = false;
+};
+
 Toolbar::Toolbar(QWidget *parent)
     : QWidget(parent, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
                         | Qt::NoDropShadowWindowHint) {
@@ -245,6 +343,12 @@ Toolbar::Toolbar(QWidget *parent)
     m_rightHandle = new EdgeHandle("‹", this);
     m_leftHandle->onClicked = [this] { expand(); };
     m_rightHandle->onClicked = [this] { expand(); };
+
+    // Office 放映模式的屏幕两侧翻页条（▲ / 当前页/总页数 / ▼）
+    m_pagerLeft = new SlidePager(true, this);
+    m_pagerRight = new SlidePager(false, this);
+    m_pagerLeft->onFlip = [this](int d) { emit pageFlipRequested(d); };
+    m_pagerRight->onFlip = [this](int d) { emit pageFlipRequested(d); };
 }
 
 QToolButton *Toolbar::makeToolButton(const QString &text, Tool tool, const QString &tip) {
@@ -391,6 +495,24 @@ void Toolbar::setSlideshowMode(bool on) {
         m_hasNormalPos = true;
     }
     m_exitShowBtn->setVisible(on);
+    if (m_pagerLeft) {
+        if (on) {
+            m_pagerLeft->placeEdge();
+            m_pagerLeft->show();
+            m_pagerLeft->raise();
+        } else {
+            m_pagerLeft->hide();
+        }
+    }
+    if (m_pagerRight) {
+        if (on) {
+            m_pagerRight->placeEdge();
+            m_pagerRight->show();
+            m_pagerRight->raise();
+        } else {
+            m_pagerRight->hide();
+        }
+    }
     if (m_collapsed) {
         // 收起状态下只更新状态，展开时按最新模式重新定位
         if (!on) m_hasNormalPos = false;
@@ -442,7 +564,14 @@ void Toolbar::enforceTopmost() {
     pin(this);
     pin(m_leftHandle);
     pin(m_rightHandle);
+    pin(m_pagerLeft);
+    pin(m_pagerRight);
 #endif
+}
+
+void Toolbar::setPageInfo(int current, int total) {
+    if (m_pagerLeft) m_pagerLeft->setPage(current, total);
+    if (m_pagerRight) m_pagerRight->setPage(current, total);
 }
 
 void Toolbar::collapse() {

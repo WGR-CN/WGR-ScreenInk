@@ -12,6 +12,7 @@ class QFrame;
 class QParallelAnimationGroup;
 class QSlider;
 class QToolButton;
+class SlidePager;
 
 // 可拖动的浮动工具栏（独立置顶窗口，液态玻璃风格，默认停靠在任务栏上方）
 class Toolbar : public QWidget {
@@ -23,6 +24,7 @@ public:
     void setColor(const QColor &c);          // 高亮当前颜色
     void setWidth(qreal w);                 // 同步粗细滑块
     void setUndoRedo(bool undo, bool redo); // 撤销/重做可用性
+    void setPageInfo(int current, int total); // 放映翻页条页码（来自 PowerPoint COM）
     void placeBottomCenter();               // 放到主屏任务栏上方居中
     void placeBottomEdge();                 // 紧贴主屏最下沿居中（Office 放映模式）
     void showAnimated();                    // 显示并播放“向上滑入 + 淡入”动画
@@ -42,6 +44,7 @@ signals:
     void clearRequested();
     void quitRequested();
     void exitSlideshowRequested();
+    void pageFlipRequested(int delta);  // 放映翻页：+1 下一页 / -1 上一页（来自两侧翻页条）
 
 protected:
     void mousePressEvent(QMouseEvent *e) override;
@@ -73,6 +76,8 @@ private:
     QSlider *m_widthSlider = nullptr;
     QToolButton *m_undoBtn = nullptr;
     QToolButton *m_redoBtn = nullptr;
+    SlidePager *m_pagerLeft = nullptr;       // 放映时屏幕左缘的翻页条（▲/页码/▼）
+    SlidePager *m_pagerRight = nullptr;      // 放映时屏幕右缘的翻页条
     QToolButton *m_exitShowBtn = nullptr;    // 仅 Office 放映模式显示
     QColor m_color = QColor("#FF3B30");
     Tool m_active = Tool::Cursor;

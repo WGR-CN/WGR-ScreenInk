@@ -317,6 +317,20 @@ void Overlay::keyPressEvent(QKeyEvent *e) {
         emit toolRequested(Tool::Cursor);
         return;
     }
+    // 放映翻页：翻页笔与键盘的 PgDn、→、空格 = 下一页；PgUp、← = 上一页
+    switch (e->key()) {
+    case Qt::Key_PageDown:
+    case Qt::Key_Right:
+    case Qt::Key_Space:
+        emit pageFlipRequested(1);
+        return;
+    case Qt::Key_PageUp:
+    case Qt::Key_Left:
+        emit pageFlipRequested(-1);
+        return;
+    default:
+        break;
+    }
     if (e->key() == Qt::Key_Delete || e->key() == Qt::Key_Backspace) {
         clear();
         return;

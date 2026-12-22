@@ -27,7 +27,7 @@ HEADERS += \
     src/Toolbar.h \
     src/EulaDialog.h
 
-win32: LIBS += -luser32
+win32: LIBS += -luser32 -lole32 -loleaut32 -luuid
 
 # 产物与中间文件全部放在项目目录（D 盘），不写 C 盘
 DESTDIR     = $$PWD/bin

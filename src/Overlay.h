@@ -43,6 +43,7 @@ signals:
     void changed();              // 笔画栈或工具状态变化（刷新撤销/重做按钮）
     void toolRequested(Tool t);  // Esc 请求切回鼠标模式
     void toggleRequested();      // 全局热键 Ctrl+Alt+D
+    void pageFlipRequested(int delta);  // 放映翻页：+1 下一页 / -1 上一页
 
 protected:
     void paintEvent(QPaintEvent *e) override;

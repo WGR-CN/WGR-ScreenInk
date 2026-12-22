@@ -28,18 +28,23 @@ private slots:
     void onQuit();
     void checkSlideshow();      // 轮询 Office 放映窗口，自动进入/退出放映模式
     void exitSlideshow();       // 向放映窗口发送 Esc，结束放映
+    void flipSlide(int delta);  // 向放映窗口发送翻页键：+1 下一页 / -1 上一页
+    void updateSlideInfo();     // 从 PowerPoint COM 取当前页/总页数并刷新翻页条
 
 private:
     QString settingsPath() const;
     void refocusOverlay();
     void raiseTopmost(QWidget *w);
     void setAutostart(bool on); // 开机自启：HKCU Run 键 + settings.ini 记录
+    quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
+    bool fetchSlideInfo(int &cur, int &total); // PowerPoint/WPS COM 读取放映页码
 
     Overlay *m_overlay = nullptr;
     Toolbar *m_toolbar = nullptr;
     QSystemTrayIcon *m_tray = nullptr;
     QMenu *m_trayMenu = nullptr;
     QTimer *m_officeTimer = nullptr;
+    QTimer *m_slideInfoTimer = nullptr; // 放映期间每 500ms 刷新页码
     Tool m_lastDrawTool = Tool::Pen;
     bool m_slideshow = false;
     quintptr m_showHwnd = 0;    // 当前 PowerPoint 放映窗口句柄
