@@ -767,12 +767,20 @@ void Toolbar::showEvent(QShowEvent *e) {
     if (!m_glass)
         return;
     syncGlassContentRect();
-    m_glass->setWindowOpacity(windowOpacity());
-    // 先启动玻璃（显示窗口 → initializeGL → glReady），就绪回调再把面板切透明底；
-    // 玻璃窗口在 QSS 面板正后方，未激活前被不透明面板完全遮住，无闪帧
-    m_glass->start(30);
-    if (m_glassActive)
-        m_glass->reassertFollow();
+    // 实测（Win11，2026-12-23）：在 showEvent 调用栈内嵌套 show 玻璃窗口 +
+    // 就绪前同步 opacity≈0（展开淡入起点），玻璃窗口收不到首次绘制请求，
+    // initializeGL 永不执行 → 2.5s 超时降级（wgr-glass.log 可复现）。
+    // 修复：①启动延迟到事件循环空闲帧（脱离本 showEvent 栈）；
+    //       ②就绪前不把玻璃透明度同步为 0——玻璃以 opacity 1.0 常驻，
+    //         未激活前被不透明 QSS 面板完全遮住（无闪帧，设计见 enableGlass 注释），
+    //         激活后由 onGlassReady / opacityChanged 联动接管透明度。
+    QTimer::singleShot(0, this, [this] {
+        if (!m_glass)
+            return;
+        m_glass->start(30);
+        if (m_glassActive)
+            m_glass->reassertFollow();
+    });
     // GL 就绪兜底：2.5s 内未就绪（设备不支持/上下文创建失败）自动降级 QSS
     if (!m_glassActive) {
         QTimer::singleShot(2500, this, [this] {
@@ -830,7 +838,7 @@ void Toolbar::enableGlass() {
     // 工具栏透明度（收起/展开淡入淡出）与玻璃 1:1 同步——不修改任何现有动画参数
     if (QWindow *wh = window()->windowHandle()) {
         connect(wh, &QWindow::opacityChanged, this, [this](qreal o) {
-            if (m_glass) m_glass->setWindowOpacity(o);
+            if (m_glass && m_glassActive) m_glass->setWindowOpacity(o);
         });
     }
 }

@@ -4,6 +4,10 @@
 #include <QResizeEvent>
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QTextStream>
+#include <QDir>
+#include <QCoreApplication>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QDebug>
@@ -11,6 +15,20 @@
 
 namespace {
 constexpr int kFollowGap = 8;   // 玻璃贴在目标窗口下方的间距（物理像素）
+
+// —— 时序诊断（生产排障）：玻璃初始化关键节点写 exe 目录 wgr-glass.log，
+//    正常启动约 4 行，仅首帧/首事件记录，不产生持续 IO。用于定位
+//    「showEvent 内嵌套启动导致 initializeGL 永不执行」一类时序问题。
+QElapsedTimer g_diagT;
+bool g_diagShowSeen = false;
+bool g_diagUpdateSeen = false;
+
+void diagLog(const QString &msg) {
+    QFile f(QDir(QCoreApplication::applicationDirPath()).filePath("wgr-glass.log"));
+    if (!f.open(QIODevice::Append | QIODevice::Text)) return;
+    QTextStream(&f) << QDateTime::currentDateTime().toString("HH:mm:ss.zzz")
+                    << "  [glass] " << msg << "\n";
+}
 }
 
 GlassBackdropWindow::GlassBackdropWindow(QWidget *parent)
@@ -38,6 +56,15 @@ GlassBackdropWindow::~GlassBackdropWindow() {
 }
 
 void GlassBackdropWindow::start(int fps) {
+    g_diagT.restart();
+    g_diagShowSeen = false;
+    g_diagUpdateSeen = false;
+    diagLog(QStringLiteral("start: fps=%1 geom=%2x%3@(%4,%5) visible=%6 opacity=%7 target=%8")
+                .arg(fps > 0 ? fps : 30)
+                .arg(width()).arg(height()).arg(x()).arg(y())
+                .arg(isVisible())
+                .arg(windowOpacity(), 0, 'f', 2)
+                .arg(reinterpret_cast<quintptr>(m_hwndBelow), 0, 16));
     m_fps = fps > 0 ? fps : 30;
     m_hwndSelf = reinterpret_cast<HWND>(winId());   // 强制创建原生窗口
     applyNativeFlags();
@@ -131,6 +158,9 @@ void GlassBackdropWindow::applyNativeFlags() {
 }
 
 void GlassBackdropWindow::initializeGL() {
+    const qint64 tEnter = g_diagT.elapsed();
+    QElapsedTimer sw;
+    sw.start();
     m_glOk = m_renderer.initialize();
     QString info;
     if (QOpenGLContext *ctx = QOpenGLContext::currentContext()) {
@@ -142,6 +172,8 @@ void GlassBackdropWindow::initializeGL() {
     }
     m_glInfo = m_glOk ? info : QStringLiteral("GlassRenderer initialize() failed");
     emit glReady(m_glOk, m_glInfo);
+    diagLog(QStringLiteral("initializeGL enter@%1ms done=%2ms ok=%3 | %4")
+                .arg(tEnter).arg(sw.elapsed()).arg(m_glOk).arg(m_glInfo));
     if (!m_glOk)
         qWarning().noquote() << "[GlassWindow]" << m_glInfo;
 }
@@ -154,6 +186,10 @@ void GlassBackdropWindow::resizeEvent(QResizeEvent *e) {
 
 void GlassBackdropWindow::showEvent(QShowEvent *e) {
     QOpenGLWidget::showEvent(e);
+    if (!g_diagShowSeen) {
+        g_diagShowSeen = true;
+        diagLog(QStringLiteral("showEvent (t=%1ms)").arg(g_diagT.elapsed()));
+    }
     if (!m_flagsApplied)
         applyNativeFlags();
     if (m_hwndSelf && IsWindow(m_hwndSelf)) {
@@ -173,6 +209,12 @@ bool GlassBackdropWindow::event(QEvent *e) {
     // 拒绝激活：玻璃窗口永不成为前台窗口（配合 WS_EX_NOACTIVATE）
     if (e->type() == QEvent::WindowActivate)
         return true;
+    // 诊断：首次收到重绘/曝光请求的时间点（若从未到达 → initializeGL 不会执行）
+    if ((e->type() == QEvent::UpdateRequest || e->type() == QEvent::Expose)
+        && !g_diagUpdateSeen) {
+        g_diagUpdateSeen = true;
+        diagLog(QStringLiteral("update/expose request (t=%1ms)").arg(g_diagT.elapsed()));
+    }
     return QOpenGLWidget::event(e);
 }
 

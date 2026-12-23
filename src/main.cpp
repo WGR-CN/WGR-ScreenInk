@@ -7,6 +7,7 @@
 #include <QLockFile>
 #include <QPainter>
 #include <QPixmap>
+#include <QSurfaceFormat>
 
 #include "MainWindow.h"
 
@@ -25,6 +26,14 @@ static QIcon makeAppIcon() {
 }
 
 int main(int argc, char *argv[]) {
+    // 与 Phase 2 已验证测试一致：GL 3.3 Core 全局默认格式（必须在 QApplication 之前设置）。
+    // 生产此前缺失该设置，且玻璃窗口在 showEvent 栈内嵌套启动 + opacity 0，
+    // 导致 initializeGL 永不执行 → 2.5s 超时降级 QSS（详见 Toolbar::showEvent 注释）。
+    QSurfaceFormat glFmt;
+    glFmt.setVersion(3, 3);
+    glFmt.setProfile(QSurfaceFormat::CoreProfile);
+    QSurfaceFormat::setDefaultFormat(glFmt);
+
     QApplication app(argc, argv);
     QApplication::setFont(QFont("Microsoft YaHei UI", 9));
     QApplication::setApplicationName("WGR");
