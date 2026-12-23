@@ -20,9 +20,9 @@ struct GlassConfig {
     float tintR = 1.0f;             // 白色薄雾（提亮均化）
     float tintG = 1.0f;
     float tintB = 1.0f;
-    float tintA = 0.10f;            // 薄雾强度（0~1）
+    float tintA = 0.40f;            // 薄雾强度（0~1）——0.10 在纯色壁纸上与裸桌面无法区分
     float saturation = 1.12f;       // 背景饱和度增益
-    float brightness = 1.03f;       // 背景亮度增益
+    float brightness = 1.08f;       // 背景亮度增益
 
     // ---- 形状 ----
     float cornerRadius = 18.0f;     // 圆角半径（帧缓冲像素）
@@ -30,8 +30,8 @@ struct GlassConfig {
 
     // ---- 高光 ----
     float specularWidth    = 5.0f;   // 顶边镜面高光带宽度（像素）
-    float specularStrength = 0.50f;  // 顶边高光强度（0~1）
-    float rimStrength      = 0.22f;  // 内侧 1px 亮圈（玻璃厚度感，0~1）
+    float specularStrength = 0.55f;  // 顶边高光强度（0~1）
+    float rimStrength      = 0.30f;  // 内侧 1px 亮圈（玻璃厚度感，0~1）
 
     // ---- 全局 ----
     float opacity = 1.0f;           // 玻璃层整体透明度（宿主动画驱动）
