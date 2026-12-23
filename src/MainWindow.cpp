@@ -250,6 +250,8 @@ bool MainWindow::start() {
     m_overlay->setPenWidth(width);
     m_toolbar->setColor(color);
     m_toolbar->setWidth(width);
+    // GPU 液态玻璃开关（ui/glass = auto|on|off，默认 auto：支持则启用，失败自动降级 QSS）
+    m_toolbar->setGlassMode(s.value("ui/glass", "auto").toString());
     const int lastTool = s.value("ui/lastTool", static_cast<int>(Tool::Pen)).toInt();
     m_lastDrawTool = (lastTool == static_cast<int>(Tool::Cursor)) ? Tool::Pen
                                                                  : static_cast<Tool>(lastTool);

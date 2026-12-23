@@ -12,8 +12,11 @@
 #include <QAbstractAnimation>
 #include <QButtonGroup>
 #include <QColorDialog>
+#include <QDateTime>
+#include <QDir>
 #include <QEasingCurve>
 #include <QEnterEvent>
+#include <QFile>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QGuiApplication>
@@ -27,11 +30,15 @@
 #include <QResizeEvent>
 #include <QScreen>
 #include <QSlider>
+#include <QTextStream>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <functional>
+
+#include "glass/GlassBackdropWindow.h"
 
 // 液态玻璃：半透明白色渐变 + 1px 高光边 + 顶部镜面反光线 + 柔和投影
 static const char *kGlassStyle = R"(
@@ -62,6 +69,21 @@ QSlider::handle:horizontal { width: 16px; margin: -6px 0; border-radius: 8px; ba
 QLabel { color: rgba(0,0,0,125); font-family: "Microsoft YaHei UI"; font-size: 11px; }
 )";
 
+// GPU 玻璃模式下对 #glass 面板的覆盖样式：底色近乎全透明，让身后的 GPU 液态玻璃
+// 透出模糊/折射效果；其余控件样式仍沿用 kGlassStyle 全套（只覆盖面板底与描边）。
+// 关闭/降级玻璃时恢复 kGlassStyle 原样（fallback 路径）。
+static const char *kGlassModePanelOverride = R"(
+QFrame#glass { background: rgba(255,255,255,30); border: 1px solid rgba(255,255,255,64); }
+)";
+
+// 玻璃降级原因记录（exe 目录 wgr-glass.log；仅在失败时写入，正常启动零 IO）
+static void logGlassFallback(const QString &reason) {
+    QFile f(QDir(QCoreApplication::applicationDirPath()).filePath("wgr-glass.log"));
+    if (!f.open(QIODevice::Append | QIODevice::Text)) return;
+    QTextStream(&f) << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss")
+                    << "  GPU 玻璃降级: " << reason << "\n";
+}
+
 // 让悬浮窗口点击时不抢焦点：触摸/鼠标点翻页条、工具栏都不会把放映窗口踢到后台，
 // 批注层的键盘焦点（Esc/翻页笔/快捷键）也保持稳定
 #ifdef Q_OS_WIN
@@ -72,6 +94,15 @@ static void makeNoActivate(QWidget *w) {
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE);
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+}
+
+// 工具栏自身加入 WDA_EXCLUDEFROMCAPTURE：GPU 玻璃铺在工具栏正后方，玻璃的
+// BitBlt 桌面采样若不含此排除，会把工具栏 QSS 像素采进背景形成逐帧叠加反馈；
+// Phase 2 已实测 WDA 在 BitBlt 路径真实生效（test/phase2 证据）
+static void setSelfCaptureExcluded(QWidget *w, bool on) {
+    if (!w) return;
+    SetWindowDisplayAffinity(reinterpret_cast<HWND>(w->winId()),
+                             on ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
 }
 #endif
 
@@ -597,6 +628,10 @@ void Toolbar::enforceTopmost() {
     pin(m_rightHandle);
     pin(m_pagerLeft);
     pin(m_pagerRight);
+    // GPU 玻璃重钉：工具栏被顶回 TOPMOST 后，玻璃保持在工具栏 Z 序正下
+    //（放映窗口等 TOPMOST 之上），避免层级漂移把玻璃挤到放映画面后面
+    if (m_glass && m_glassActive && m_glass->isVisible())
+        m_glass->reassertFollow();
 #endif
 }
 
@@ -709,6 +744,135 @@ void Toolbar::showAnimated() {
 void Toolbar::resizeEvent(QResizeEvent *e) {
     QWidget::resizeEvent(e);
     positionIndicator(false);
+    syncGlassContentRect();   // 面板几何变化 → 玻璃 Aligned 内容矩形同步
+}
+
+void Toolbar::showEvent(QShowEvent *e) {
+    QWidget::showEvent(e);
+#ifdef Q_OS_WIN
+    // 关键：半透明顶层窗口创建时 Qt 已挂 WS_EX_LAYERED，但只有调用过
+    // SetLayeredWindowAttributes 才能被原生命中测试；否则窗口可见却收不到
+    // 鼠标（Win11 实测：命中测试直接穿透到桌面）。首个 show（未经淡入淡出
+    // 动画）必须补登记；alpha 取当前透明度，不影响视觉——Qt 动画每帧会重设。
+    const HWND hwnd = reinterpret_cast<HWND>(winId());
+    const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (ex & WS_EX_LAYERED) {
+        BYTE a = 0;
+        COLORREF c = 0;
+        DWORD f = 0;
+        if (!GetLayeredWindowAttributes(hwnd, &c, &a, &f) || !(f & LWA_ALPHA))
+            SetLayeredWindowAttributes(hwnd, 0, BYTE(windowOpacity() * 255.0), LWA_ALPHA);
+    }
+#endif
+    if (!m_glass)
+        return;
+    syncGlassContentRect();
+    m_glass->setWindowOpacity(windowOpacity());
+    // 先启动玻璃（显示窗口 → initializeGL → glReady），就绪回调再把面板切透明底；
+    // 玻璃窗口在 QSS 面板正后方，未激活前被不透明面板完全遮住，无闪帧
+    m_glass->start(30);
+    if (m_glassActive)
+        m_glass->reassertFollow();
+    // GL 就绪兜底：2.5s 内未就绪（设备不支持/上下文创建失败）自动降级 QSS
+    if (!m_glassActive) {
+        QTimer::singleShot(2500, this, [this] {
+            if (!m_glassActive && m_glass)
+                fallbackToQss(QStringLiteral("GL 初始化超时（2.5s 未就绪）"));
+        });
+    }
+}
+
+void Toolbar::hideEvent(QHideEvent *e) {
+    QWidget::hideEvent(e);
+    if (m_glass)
+        m_glass->stop();   // 工具栏隐藏（收起动画结束）时玻璃一并隐藏并停采样
+}
+
+// ---- GPU 液态玻璃（Phase 3）：ui/glass = auto | on | off ----
+
+HWND Toolbar::glassNativeHwnd() const {
+    return m_glass ? m_glass->nativeHwnd() : nullptr;
+}
+
+QRect Toolbar::glassContentRect() const {
+    return m_panel ? m_panel->geometry() : QRect();
+}
+
+void Toolbar::setGlassMode(const QString &mode) {
+    m_glassMode = mode;
+    if (mode.compare(QStringLiteral("off"), Qt::CaseInsensitive) == 0) {
+        // 完全使用原 QSS 外观：不创建、不保留任何玻璃资源
+        if (m_glass) {
+            m_glass->stop();
+            m_glass->deleteLater();
+            m_glass = nullptr;
+        }
+        if (m_glassActive) {
+            m_glassActive = false;
+            applyGlassPanelStyle(false);
+            setSelfCaptureExcluded(this, false);
+        }
+        return;
+    }
+    enableGlass();   // auto 与 on 同路径：尝试启用，失败自动降级（on 记录原因）
+}
+
+void Toolbar::enableGlass() {
+    if (m_glassActive || m_glass)
+        return;   // 幂等：不重复创建采样线程与渲染资源
+    m_glass = new GlassBackdropWindow;
+    m_glass->setFollowMode(GlassBackdropWindow::FollowMode::Aligned);
+    m_glass->setFollowTarget(reinterpret_cast<HWND>(winId()));
+    connect(m_glass, &GlassBackdropWindow::glReady, this, &Toolbar::onGlassReady);
+    syncGlassContentRect();
+    // 工具栏自身 WDA 排除：防止玻璃采样把 QSS 像素采进背景形成叠加反馈
+    setSelfCaptureExcluded(this, true);
+    // 工具栏透明度（收起/展开淡入淡出）与玻璃 1:1 同步——不修改任何现有动画参数
+    if (QWindow *wh = window()->windowHandle()) {
+        connect(wh, &QWindow::opacityChanged, this, [this](qreal o) {
+            if (m_glass) m_glass->setWindowOpacity(o);
+        });
+    }
+}
+
+void Toolbar::onGlassReady(bool ok, const QString &info) {
+    if (!m_glass)
+        return;
+    if (!ok) {
+        fallbackToQss(QStringLiteral("GL 初始化失败: %1").arg(info));
+        return;
+    }
+    m_glassActive = true;
+    applyGlassPanelStyle(true);        // 面板底切为透明 tint，露出 GPU 玻璃
+    syncGlassContentRect();
+    m_glass->setWindowOpacity(windowOpacity());
+    m_glass->reassertFollow();
+}
+
+void Toolbar::fallbackToQss(const QString &reason) {
+    logGlassFallback(reason);
+    if (m_glass) {
+        m_glass->stop();
+        m_glass->deleteLater();
+        m_glass = nullptr;
+    }
+    if (m_glassActive) {
+        m_glassActive = false;
+        applyGlassPanelStyle(false);   // 恢复原 QSS 外观（fallback 保留）
+    }
+    setSelfCaptureExcluded(this, false);  // 撤销工具栏 WDA（系统截图/OBS 恢复可见）
+}
+
+void Toolbar::applyGlassPanelStyle(bool glassOn) {
+    if (!m_panel) return;
+    m_panel->setStyleSheet(glassOn
+        ? QString(kGlassStyle) + QString(kGlassModePanelOverride)
+        : QString(kGlassStyle));
+}
+
+void Toolbar::syncGlassContentRect() {
+    if (m_glass)
+        m_glass->setFollowContentRect(glassContentRect());
 }
 
 void Toolbar::mousePressEvent(QMouseEvent *e) {

@@ -6,3 +6,13 @@ toolchain/
 dist/
 *.pro.user
 test/*.exe
+
+# Phase 3 本地构建产物与备份
+Makefile*
+.qmake.stash
+backup/
+bin-glass/
+test/build-*/
+test/.qmake.stash
+test/*.log
+test/*_out.png

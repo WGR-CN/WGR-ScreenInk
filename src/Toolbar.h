@@ -7,6 +7,7 @@
 #include "Common.h"
 
 class EdgeHandle;
+class GlassBackdropWindow;
 class QButtonGroup;
 class QFrame;
 class QParallelAnimationGroup;
@@ -19,6 +20,14 @@ class Toolbar : public QWidget {
     Q_OBJECT
 public:
     explicit Toolbar(QWidget *parent = nullptr);
+
+    // GPU 液态玻璃开关（settings.ini ui/glass = auto | on | off，MainWindow 启动时传入）
+    //   auto/on：尝试启用 GPU 玻璃；GL 初始化失败或超时自动降级回 QSS（on 额外记录失败原因）
+    //   off    ：完全使用原 QSS 外观，不创建任何玻璃资源
+    void setGlassMode(const QString &mode);
+    bool glassActive() const { return m_glassActive; }        // 玻璃已成功启用
+    HWND glassNativeHwnd() const;                             // 测试与层级联动用（未启用返回 null）
+    QRect glassContentRect() const;                           // 面板矩形（工具栏内坐标，测试用）
 
     void setActive(Tool t);                 // 蓝色胶囊指示条滑动到对应工具
     void setColor(const QColor &c);          // 高亮当前颜色
@@ -51,6 +60,8 @@ protected:
     void mouseMoveEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;
+    void showEvent(QShowEvent *e) override;    // 玻璃联动：显示时启动玻璃采样
+    void hideEvent(QHideEvent *e) override;    // 玻璃联动：隐藏时停止玻璃采样
 
 private:
     QToolButton *makeToolButton(const QString &text, Tool tool, const QString &tip);
@@ -65,6 +76,11 @@ private:
     void slideTo(const QPoint &target);      // 平滑滑动到目标位置
     void showHandles();                      // 显示屏幕两侧的展开箭头
     void hideHandles();
+    void enableGlass();                      // 创建并启动 GPU 玻璃（幂等）
+    void fallbackToQss(const QString &reason); // 降级：停玻璃、恢复 QSS、撤 WDA、记录原因
+    void applyGlassPanelStyle(bool glassOn); // 面板 QSS 在玻璃/原样式间切换（按钮样式不变）
+    void syncGlassContentRect();             // 把面板矩形同步给玻璃（Aligned 跟随）
+    void onGlassReady(bool ok, const QString &info);
 
     QFrame *m_panel = nullptr;
     QFrame *m_toolContainer = nullptr;
@@ -91,4 +107,9 @@ private:
     QPointer<QParallelAnimationGroup> m_toggleAnim; // 当前收起/展开动画（防新旧动画打架）
     EdgeHandle *m_leftHandle = nullptr;      // 屏幕左缘的向内箭头
     EdgeHandle *m_rightHandle = nullptr;     // 屏幕右缘的向内箭头
+
+    // GPU 液态玻璃（Phase 3）：唯一实例铺在 QSS 面板正后方，Z 序在工具栏窗口正下
+    GlassBackdropWindow *m_glass = nullptr;
+    QString m_glassMode = QStringLiteral("auto");
+    bool m_glassActive = false;              // 玻璃就绪且面板 QSS 已切换为透明底
 };
