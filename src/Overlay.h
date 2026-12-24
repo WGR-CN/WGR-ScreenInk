@@ -7,6 +7,8 @@
 #include <QWidget>
 #include "Common.h"
 
+class QTouchEvent;
+
 // 全屏透明置顶批注层
 class Overlay : public QWidget {
     Q_OBJECT
@@ -59,6 +61,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
+    bool event(QEvent *e) override;
     bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override;
 
 private:
@@ -82,6 +85,12 @@ private:
     void updateCursor();
     void beginFade(const QList<Stroke> &ink);  // 旧墨迹淡出动画共用入口
 
+    // ---- 多点触控（按触点唯一 ID 管理独立输入状态） ----
+    bool handleTouch(QTouchEvent *te);
+    // 终止全部活跃触点会话（翻页/清屏/切工具：丢弃未完成笔迹；
+    // recordEraseUndo=true 时把已发生的擦除记入撤销栈，保证可回退）
+    void abortAllTouchInk(bool recordEraseUndo);
+
     Tool m_tool = Tool::Cursor;
     QColor m_color = QColor("#FF3B30");
     qreal m_width = 4.0;
@@ -103,4 +112,10 @@ private:
     QPointF m_lastErasePos;
     QList<Stroke> m_pendingEraseStrokes;
     QList<int> m_pendingEraseIndices;
+
+    // 多点触控状态：每个触点独立笔迹，互不串联；
+    // 触点抬起按 id 结算，绝不影响其他触点的绘制
+    QHash<qint64, Stroke> m_touchStrokes;    // 活跃触点 id → 未完成笔迹
+    QHash<qint64, QPointF> m_touchErasePos;  // 活跃橡皮触点 id → 上次擦除位置
+    int m_touchEraseCount = 0;               // 活跃橡皮触点数（多指橡皮共享一个撤销会话）
 };

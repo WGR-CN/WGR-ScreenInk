@@ -10,6 +10,7 @@
 #include <QPainter>
 #include <QPainterPathStroker>
 #include <QScreen>
+#include <QTouchEvent>
 
 #include <windows.h>
 
@@ -37,6 +38,10 @@ Overlay::Overlay(QWidget *parent) : QWidget(parent) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_NoSystemBackground);
     setFocusPolicy(Qt::StrongFocus);
+    // 多点触控：接收原始触摸事件（QTouchEvent）。接受并处理后 Qt 不再为本触点
+    // 合成鼠标事件，从根上杜绝"触控 + 合成鼠标"重复绘制；触屏触点由
+    // handleTouch() 按唯一 id 独立管理，鼠标/手写笔仍走原有事件路径。
+    setAttribute(Qt::WA_AcceptTouchEvents, true);
     // 不开鼠标追踪：书写/擦除均在按住时产生 move，无按键的移动事件全部省略（低端机减负）
     setMinimumSize(1, 1);
 
@@ -59,6 +64,9 @@ void Overlay::setTool(Tool t) {
     m_drawing = false;
     m_erasing = false;
     m_current = Stroke();
+    // 切换工具时丢弃全部未完成的触点笔迹（触点继续按住仅维持，不再出新墨，
+    // 直到抬起；新触点按新工具起笔）——与鼠标书写中途切换的既有语义一致
+    abortAllTouchInk(false);
     setInputPassthrough(t == Tool::Cursor);
     {
         const HWND hwnd = reinterpret_cast<HWND>(winId());
@@ -149,6 +157,11 @@ void Overlay::paintEvent(QPaintEvent *e) {
     }
     if (m_drawing && !m_current.points.isEmpty() && m_current.bounds().intersects(dirtyF))
         drawStroke(p, m_current);
+    // 多点触控：所有活跃触点的未完成笔迹（各自独立，互不影响）
+    for (const Stroke &s : m_touchStrokes) {
+        if (s.points.isEmpty() || !s.bounds().intersects(dirtyF)) continue;
+        drawStroke(p, s);
+    }
     if (!m_fading.isEmpty()) {
         // 清屏过渡：旧墨迹按动画透明度淡出
         p.setOpacity(qBound(0.0, m_inkOpacity, 1.0));
@@ -213,7 +226,9 @@ void Overlay::mouseMoveEvent(QMouseEvent *e) {
 void Overlay::mouseReleaseEvent(QMouseEvent *e) {
     if (m_erasing && e->button() == Qt::LeftButton) {
         m_erasing = false;
-        if (!m_pendingEraseStrokes.isEmpty()) {
+        // 混合输入保护：仍有触点橡皮未抬起时，擦除会话归属尚未结束，
+        // 不能提前入撤销栈（等最后一个输入抬起时统一结算）
+        if (m_touchEraseCount == 0 && !m_pendingEraseStrokes.isEmpty()) {
             Action a;
             a.type = Remove;
             a.strokes = m_pendingEraseStrokes;
@@ -298,6 +313,9 @@ void Overlay::redo() {
 }
 
 void Overlay::clear() {
+    // 清屏时同时终止活跃触点（触点笔迹不属于任何页面快照，直接丢弃；
+    // 否则触点继续移动会在已清空的画布上"复活"墨迹）
+    abortAllTouchInk(false);
     if (m_strokes.isEmpty()) return;
     Action a;
     a.type = Clear;
@@ -320,6 +338,8 @@ void Overlay::setSlideIndex(int idx) {
         m_pendingEraseStrokes.clear();
         m_pendingEraseIndices.clear();
     }
+    // 触点同理：全部未完成触点笔迹丢弃；残留触点按住时不再出新墨，抬起为 no-op
+    abortAllTouchInk(false);
     // 当前页墨迹与撤销栈存入桶，再取出目标页的
     SlideInk bucket;
     bucket.strokes = m_strokes;
@@ -338,6 +358,7 @@ void Overlay::setSlideIndex(int idx) {
 }
 
 void Overlay::resetInk() {
+    abortAllTouchInk(false);
     m_slides.clear();
     m_slideIndex = -1;
     m_strokes.clear();
@@ -353,6 +374,7 @@ void Overlay::resetInk() {
 }
 
 void Overlay::fadeOutAll() {
+    abortAllTouchInk(false);
     m_slides.clear();
     m_slideIndex = -1;
     m_undo.clear();
@@ -423,9 +445,158 @@ bool Overlay::nativeEvent(const QByteArray &type, void *message, qintptr *result
     Q_UNUSED(type)
     Q_UNUSED(result)
     MSG *msg = static_cast<MSG *>(message);
+    if (msg) {
+        // 触控管线诊断：WM_POINTERDOWN/UPDATE/UP/ENTER/LEAVE(0x0246-0x024A)、
+        // WM_POINTERACTIVATE(0x0245)、WM_TOUCH(0x0240)
+        const UINT m = msg->message;
+        if ((m >= 0x0245 && m <= 0x024B) || m == 0x0240)
+            debugLog(QString("native touch msg=0x%1 wp=0x%2 lp=0x%3")
+                         .arg(m, 4, 16, QChar('0'))
+                         .arg(qulonglong(msg->wParam), 0, 16)
+                         .arg(qulonglong(msg->lParam), 0, 16));
+    }
     if (msg && msg->message == WM_HOTKEY && msg->wParam == HOTKEY_TOGGLE_ID) {
         emit toggleRequested();
         return true;
     }
     return false;
+}
+
+// ---- 多点触控 ----
+// Qt 6.8 事件机制：Windows 触点经 WM_POINTER 进入 Qt 指针处理栈，以 QTouchEvent
+// （QPointerEvent 子类）送达开启 WA_AcceptTouchEvents 的 widget。一次事件携带
+// 全部触点（QEventPoint），以 id 唯一区分、state 标记按下/更新/释放。
+// 在此 return true 接受后，Qt 不再为这些触点合成鼠标事件——触控与鼠标
+// 两条路径彻底解耦，不会重复绘制。手写笔走 QTabletEvent/鼠标路径，不受影响。
+
+bool Overlay::event(QEvent *e) {
+    switch (e->type()) {
+    case QEvent::TouchBegin:
+    case QEvent::TouchUpdate:
+    case QEvent::TouchEnd:
+        if (m_tool == Tool::Cursor) break;  // 鼠标模式窗口本身穿透，走既有合成路径兜底
+        debugLog(QString("event() touch type=%1 tool=%2").arg(int(e->type())).arg(int(m_tool)));
+        handleTouch(static_cast<QTouchEvent *>(e));
+        return true;
+    case QEvent::TouchCancel:
+        // 系统级取消（窗口失焦/ palm rejection 等）：终止全部触点会话，不残留未完成笔迹；
+        // 已发生的擦除仍记入撤销栈，保证可回退
+        if (m_tool == Tool::Cursor) break;
+        abortAllTouchInk(true);
+        return true;
+    default:
+        break;
+    }
+    return QWidget::event(e);
+}
+
+bool Overlay::handleTouch(QTouchEvent *te) {
+    debugLog(QString("touch ev=%1 points=%2")
+                 .arg(int(te->type())).arg(te->pointCount()));
+    for (const QEventPoint &pt : te->points()) {
+        const qint64 id = pt.id();
+        const QPointF pos = pt.position();
+        const auto st = pt.state();
+        if (st & QEventPoint::Pressed) {
+            if (m_tool == Tool::Pen || m_tool == Tool::Highlighter) {
+                Stroke s;
+                s.kind = (m_tool == Tool::Highlighter) ? Stroke::Highlighter : Stroke::Pen;
+                s.color = m_color;
+                s.width = (m_tool == Tool::Highlighter) ? m_hlWidth : m_width;
+                s.appendPoint(pos);
+                m_touchStrokes.insert(id, s);
+                m_redo.clear();
+                update(s.bounds().toAlignedRect());
+                emit changed();
+            } else if (m_tool == Tool::Eraser) {
+                // 多指橡皮：每个触点独立擦除，共用一个撤销会话（最后一个输入抬起时结算）
+                ++m_touchEraseCount;
+                m_touchErasePos.insert(id, pos);
+                eraseAt(pos);
+            }
+        } else if (st & QEventPoint::Updated) {
+            auto it = m_touchStrokes.find(id);
+            if (it != m_touchStrokes.end()) {
+                // 书写路径：与鼠标一致的最小线段密度与局部脏矩形刷新
+                Stroke &s = *it;
+                const QPointF last = s.points.last();
+                if (QLineF(pos, last).length() < 1.5) continue;
+                s.appendPoint(pos);
+                const qreal m = s.width / 2 + 6;
+                QRectF dirty(last, pos);
+                dirty = dirty.normalized().adjusted(-m, -m, m, m);
+                update(dirty.toAlignedRect());
+            } else {
+                auto pit = m_touchErasePos.find(id);
+                if (pit != m_touchErasePos.end() && QLineF(pos, *pit).length() >= 3.0) {
+                    *pit = pos;
+                    eraseAt(pos);
+                }
+            }
+        } else if (st & QEventPoint::Released) {
+            auto it = m_touchStrokes.find(id);
+            if (it != m_touchStrokes.end()) {
+                // 触点抬起：本触点笔迹独立入栈；其他触点不受影响，继续书写
+                const Stroke s = *it;
+                m_touchStrokes.erase(it);
+                if (!s.points.isEmpty()) {
+                    update(s.bounds().toAlignedRect());
+                    Action a;
+                    a.type = Add;
+                    a.strokes << s;
+                    m_strokes << s;
+                    m_undo.push(a);
+                    // 多触点同时释放：各自独立结算（逐笔入撤销栈），一次撤销回退一笔，
+                    // 与单笔书写行为完全一致；结算顺序按事件内触点顺序，结果确定
+                }
+                emit changed();
+            } else if (m_touchErasePos.contains(id)) {
+                m_touchErasePos.remove(id);
+                if (m_touchEraseCount > 0) --m_touchEraseCount;
+                if (m_touchEraseCount == 0 && !m_erasing && !m_pendingEraseStrokes.isEmpty()) {
+                    Action a;
+                    a.type = Remove;
+                    a.strokes = m_pendingEraseStrokes;
+                    a.indices = m_pendingEraseIndices;
+                    m_undo.push(a);
+                    m_redo.clear();
+                    m_pendingEraseStrokes.clear();
+                    m_pendingEraseIndices.clear();
+                    emit changed();
+                }
+            }
+            // 未知 id 的释放（翻页/清屏/切工具后的残留触点）：no-op，绝不误终止其他触点
+        }
+        // Stationary 触点：无位移，跳过
+    }
+    return true;
+}
+
+void Overlay::abortAllTouchInk(bool recordEraseUndo) {
+    if (m_touchStrokes.isEmpty() && m_touchEraseCount == 0) return;
+    // 清除未完成笔迹的显示残留
+    for (const Stroke &s : m_touchStrokes)
+        if (!s.points.isEmpty()) update(s.bounds().toAlignedRect());
+    m_touchStrokes.clear();
+    m_touchErasePos.clear();
+    const bool hadErase = m_touchEraseCount > 0 && !m_pendingEraseStrokes.isEmpty();
+    m_touchEraseCount = 0;
+    if (hadErase) {
+        if (recordEraseUndo) {
+            // 已物理移除的墨迹记入撤销栈，撤销可恢复
+            Action a;
+            a.type = Remove;
+            a.strokes = m_pendingEraseStrokes;
+            a.indices = m_pendingEraseIndices;
+            m_undo.push(a);
+            m_redo.clear();
+            m_pendingEraseStrokes.clear();
+            m_pendingEraseIndices.clear();
+            emit changed();
+        } else {
+            // 翻页/清屏/切工具：与既有鼠标行为一致，直接丢弃擦除会话
+            m_pendingEraseStrokes.clear();
+            m_pendingEraseIndices.clear();
+        }
+    }
 }
