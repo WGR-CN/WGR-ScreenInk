@@ -2,6 +2,7 @@
 // WGR - Writing Glass Realtime | 开发者：WGR
 #include <QColor>
 #include <QHash>
+#include <QImage>
 #include <QList>
 #include <QStack>
 #include <QWidget>
@@ -61,6 +62,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *e) override;
     void mouseReleaseEvent(QMouseEvent *e) override;
     void keyPressEvent(QKeyEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;
     bool event(QEvent *e) override;
     bool nativeEvent(const QByteArray &type, void *message, qintptr *result) override;
 
@@ -78,12 +80,22 @@ private:
         QStack<Action> redo;
     };
 
-    void applyAction(const Action &a, bool isUndo);
+    // 执行撤销/重做动作；返回受影响的缓存区域（空矩形 = Clear 场景，
+    // 该场景下缓存已整体失效，无需区域重建）
+    QRectF applyAction(const Action &a, bool isUndo);
     void setInputPassthrough(bool on);
     void drawStroke(QPainter &p, const Stroke &s) const;
     void eraseAt(const QPointF &pos);
     void updateCursor();
     void beginFade(const QList<Stroke> &ink);  // 旧墨迹淡出动画共用入口
+
+    // ---- 已提交笔迹渲染缓存（P0，仅渲染层，不改变数据模型） ----
+    // m_inkCache 保存全部已提交笔迹的光栅化结果；paintEvent 用一次
+    // drawImage 替代"逐条重画全部历史笔迹"。缓存失效时惰性全量重建。
+    void ensureInkCache();                       // 惰性分配 + 全量重建
+    void paintCacheStroke(const Stroke &s);      // 提交新笔：只画该笔到缓存
+    void rebuildCacheRegion(const QRectF &area); // 区域重建：清区后按原序重绘相交笔
+    void invalidateInkCache() { m_cacheValid = false; }
 
     // ---- 多点触控（按触点唯一 ID 管理独立输入状态） ----
     bool handleTouch(QTouchEvent *te);
@@ -118,4 +130,11 @@ private:
     QHash<qint64, Stroke> m_touchStrokes;    // 活跃触点 id → 未完成笔迹
     QHash<qint64, QPointF> m_touchErasePos;  // 活跃橡皮触点 id → 上次擦除位置
     int m_touchEraseCount = 0;               // 活跃橡皮触点数（多指橡皮共享一个撤销会话）
+
+    // 已提交笔迹渲染缓存：与 m_strokes 一一对应的光栅化结果。
+    // 撤销栈/翻页桶/触控状态机均不感知此层；失效后惰性全量重建。
+    QImage m_inkCache;
+    bool m_cacheValid = false;
+
+    friend class TestOverlayTouch;  // 单元测试访问缓存内部（仅测试工程编译）
 };

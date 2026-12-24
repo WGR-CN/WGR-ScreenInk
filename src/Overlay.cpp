@@ -148,13 +148,20 @@ void Overlay::paintEvent(QPaintEvent *e) {
     const QRect dirty = e->rect();
     p.fillRect(dirty, QColor(0, 0, 0, 1));
     p.setRenderHint(QPainter::Antialiasing);
+
+    // 已提交笔迹：一次缓存位图拷贝替代逐条重画（缓存失效时先全量重建）。
+    // 缓存与 widget 同逻辑尺寸（DPI 缩放由 Qt 窗口渲染处理），SourceOver
+    // 不会增加透明区 alpha，命中测试行为与原版一致。
+    ensureInkCache();
+    if (m_cacheValid && !m_inkCache.isNull()) {
+        const QRect src = dirty.intersected(m_inkCache.rect());
+        if (!src.isEmpty())
+            p.drawImage(src, m_inkCache, src);
+    }
     p.setClipRect(dirty);
     const QRectF dirtyF(dirty);
-    // 包围盒与脏矩形不相交的笔画直接跳过
-    for (const Stroke &s : m_strokes) {
-        if (!s.bounds().intersects(dirtyF)) continue;
-        drawStroke(p, s);
-    }
+
+    // 以下活跃笔迹仍走原有实时绘制路径（不进缓存，无书写延迟）
     if (m_drawing && !m_current.points.isEmpty() && m_current.bounds().intersects(dirtyF))
         drawStroke(p, m_current);
     // 多点触控：所有活跃触点的未完成笔迹（各自独立，互不影响）
@@ -171,6 +178,58 @@ void Overlay::paintEvent(QPaintEvent *e) {
         }
         p.setOpacity(1.0);
     }
+}
+
+// ---- 已提交笔迹渲染缓存（P0） ----
+// 缓存只是渲染层：m_strokes/撤销栈/翻页桶/触控状态机完全不变。
+// 全量重建仅在失效后第一次绘制时发生（翻页/清屏/尺寸变化为一次性成本，
+// 与原版"每帧全量重画"相比不劣化）；增量提交与区域重建覆盖其余变更。
+
+void Overlay::ensureInkCache() {
+    if (m_cacheValid && m_inkCache.size() == size()) return;
+    if (width() <= 0 || height() <= 0) return;
+    m_inkCache = QImage(size(), QImage::Format_ARGB32_Premultiplied);
+    m_inkCache.fill(Qt::transparent);
+    QPainter p(&m_inkCache);
+    p.setRenderHint(QPainter::Antialiasing);
+    for (const Stroke &s : m_strokes) drawStroke(p, s);
+    p.end();
+    m_cacheValid = true;
+}
+
+void Overlay::paintCacheStroke(const Stroke &s) {
+    // 缓存无效（翻页/清屏后尚未重画）时跳过：下次全量重建自然包含该笔
+    if (!m_cacheValid || m_inkCache.size() != size()) return;
+    QPainter p(&m_inkCache);
+    p.setRenderHint(QPainter::Antialiasing);
+    drawStroke(p, s);
+    p.end();
+}
+
+void Overlay::rebuildCacheRegion(const QRectF &areaF) {
+    if (!m_cacheValid || m_inkCache.size() != size()) return;
+    // 外扩 2px 缓解抗锯齿边缘在裁剪边界上的截断差异
+    QRect area = areaF.toAlignedRect().adjusted(-2, -2, 2, 2)
+                     .intersected(m_inkCache.rect());
+    if (area.isEmpty()) return;
+    QPainter p(&m_inkCache);
+    p.setRenderHint(QPainter::Antialiasing);
+    // 替换式清除区域（透明），再按原始绘制顺序重绘所有与该区域相交的笔迹，
+    // 保持笔画间遮挡关系与荧光笔叠加语义；区域外像素保持不变。
+    p.setCompositionMode(QPainter::CompositionMode_Source);
+    p.fillRect(area, Qt::transparent);
+    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    p.setClipRect(area);
+    const QRectF clipF(area);
+    for (const Stroke &s : m_strokes)
+        if (s.bounds().intersects(clipF)) drawStroke(p, s);
+    p.end();
+}
+
+void Overlay::resizeEvent(QResizeEvent *e) {
+    // 尺寸变化：缓存重分配，下次绘制全量重建（低频事件）
+    invalidateInkCache();
+    QWidget::resizeEvent(e);
 }
 
 void Overlay::mousePressEvent(QMouseEvent *e) {
@@ -250,6 +309,8 @@ void Overlay::mouseReleaseEvent(QMouseEvent *e) {
             a.strokes << m_current;
             m_strokes << m_current;
             m_undo.push(a);
+            // P0：新提交笔迹直接增画到缓存（O(1条笔)，无需全量重建）
+            paintCacheStroke(m_current);
         }
         m_current = Stroke();
         emit changed();
@@ -262,53 +323,80 @@ void Overlay::eraseAt(const QPointF &pos) {
         if (m_strokes[i].hit(pos, m_eraserRadius)) hits << i;
     if (hits.isEmpty()) return;
     // 从后往前删除，保证前面的索引仍然有效；索引按升序记录以便撤销时原位恢复
+    QRectF affected;  // 被删笔迹的包围盒并集 = 需要重建的缓存区域
     for (int k = hits.size() - 1; k >= 0; --k) {
+        affected = affected.isNull() ? m_strokes[hits[k]].bounds()
+                                     : affected.united(m_strokes[hits[k]].bounds());
         m_pendingEraseStrokes.prepend(m_strokes[hits[k]]);
         m_pendingEraseIndices.prepend(hits[k]);
         m_strokes.removeAt(hits[k]);
     }
-    update();
+    // P0：区域重建缓存（清区后按原序重绘相交笔），屏幕只刷新该区域，
+    // 替代原版的全屏 update()（500 笔场景从秒级降到毫秒级）
+    if (m_cacheValid) rebuildCacheRegion(affected);
+    update(affected.toAlignedRect());
 }
 
-void Overlay::applyAction(const Action &a, bool isUndo) {
+// 返回本次操作影响的缓存区域（用于区域重建/区域刷新）。
+// 空矩形 = 无需区域处理：Clear 场景已在此处整体失效缓存（全量重建）。
+QRectF Overlay::applyAction(const Action &a, bool isUndo) {
+    QRectF affected;
     switch (a.type) {
     case Add:
         if (isUndo) {
-            if (!m_strokes.isEmpty()) m_strokes.removeLast();
+            if (!m_strokes.isEmpty()) {
+                affected = m_strokes.last().bounds();
+                m_strokes.removeLast();
+            }
         } else if (!a.strokes.isEmpty()) {
             m_strokes.append(a.strokes.first());
+            // P0：重做提交 → 增画到缓存，无需区域重建
+            paintCacheStroke(a.strokes.first());
+            affected = a.strokes.first().bounds();
         }
         break;
     case Remove:
         if (isUndo) {
-            for (int k = 0; k < a.indices.size() && k < a.strokes.size(); ++k)
+            for (int k = 0; k < a.indices.size() && k < a.strokes.size(); ++k) {
                 m_strokes.insert(a.indices[k], a.strokes[k]);
+                affected = affected.isNull() ? a.strokes[k].bounds()
+                                             : affected.united(a.strokes[k].bounds());
+            }
         } else {
-            for (int k = a.indices.size() - 1; k >= 0; --k) m_strokes.removeAt(a.indices[k]);
+            for (int k = a.indices.size() - 1; k >= 0; --k) {
+                affected = affected.isNull() ? m_strokes[a.indices[k]].bounds()
+                                             : affected.united(m_strokes[a.indices[k]].bounds());
+                m_strokes.removeAt(a.indices[k]);
+            }
         }
         break;
     case Clear:
         if (isUndo) m_strokes = a.strokes;
         else m_strokes.clear();
+        // 笔迹集合整体变化：缓存整体失效（惰性全量重建）
+        invalidateInkCache();
         break;
     }
+    return affected;
 }
 
 void Overlay::undo() {
     if (m_undo.isEmpty()) return;
     const Action a = m_undo.pop();
-    applyAction(a, true);
+    const QRectF affected = applyAction(a, true);
     m_redo.push(a);
-    update();
+    if (!affected.isNull() && m_cacheValid) rebuildCacheRegion(affected);
+    update(affected.isNull() ? QRect() : affected.toAlignedRect());
     emit changed();
 }
 
 void Overlay::redo() {
     if (m_redo.isEmpty()) return;
     const Action a = m_redo.pop();
-    applyAction(a, false);
+    const QRectF affected = applyAction(a, false);
     m_undo.push(a);
-    update();
+    if (!affected.isNull() && m_cacheValid) rebuildCacheRegion(affected);
+    update(affected.isNull() ? QRect() : affected.toAlignedRect());
     emit changed();
 }
 
@@ -324,6 +412,7 @@ void Overlay::clear() {
     m_redo.clear();
     beginFade(m_strokes);
     m_strokes.clear();
+    invalidateInkCache();
     update();
     emit changed();
 }
@@ -350,6 +439,7 @@ void Overlay::setSlideIndex(int idx) {
     m_strokes = next.strokes;
     m_undo = next.undo;
     m_redo = next.redo;
+    invalidateInkCache();  // 翻页：整页笔迹替换，缓存整体失效（惰性全量重建）
     debugLog(QString("slideInk: page %1 -> %2 (saved %3, loaded %4)")
                  .arg(m_slideIndex).arg(idx).arg(bucket.strokes.size()).arg(next.strokes.size()));
     m_slideIndex = idx;
@@ -368,6 +458,7 @@ void Overlay::resetInk() {
     m_current = Stroke();
     m_drawing = false;
     m_erasing = false;
+    invalidateInkCache();
     debugLog("resetInk: all buckets cleared (slideshow start)");
     update();
     emit changed();
@@ -387,6 +478,7 @@ void Overlay::fadeOutAll() {
         beginFade(m_strokes);
         m_strokes.clear();
     }
+    invalidateInkCache();
     update();
     emit changed();
 }
@@ -548,6 +640,8 @@ bool Overlay::handleTouch(QTouchEvent *te) {
                     m_undo.push(a);
                     // 多触点同时释放：各自独立结算（逐笔入撤销栈），一次撤销回退一笔，
                     // 与单笔书写行为完全一致；结算顺序按事件内触点顺序，结果确定
+                    // P0：新提交笔迹直接增画到缓存
+                    paintCacheStroke(s);
                 }
                 emit changed();
             } else if (m_touchErasePos.contains(id)) {
