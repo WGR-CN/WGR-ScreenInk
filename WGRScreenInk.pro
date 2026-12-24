@@ -35,3 +35,12 @@ OBJECTS_DIR = $$PWD/build/obj
 MOC_DIR     = $$PWD/build/moc
 RCC_DIR     = $$PWD/build/rcc
 UI_DIR      = $$PWD/build/ui
+
+# 升级分支构建（CONFIG+=upgrade）：产物输出到独立目录，不覆盖生产 bin\WGR.exe。
+# 生产构建（不带 upgrade）行为与原来完全一致。
+upgrade {
+    DESTDIR     = $$PWD/build/deploy-upgrade
+    OBJECTS_DIR = $$PWD/build/obj-upgrade
+    MOC_DIR     = $$PWD/build/moc-upgrade
+    RCC_DIR     = $$PWD/build/rcc-upgrade
+}

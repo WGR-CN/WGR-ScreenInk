@@ -4,9 +4,11 @@
 #include <QDir>
 #include <QFont>
 #include <QIcon>
+#include <QLibraryInfo>
 #include <QLockFile>
 #include <QPainter>
 #include <QPixmap>
+#include <QTranslator>
 
 #include "MainWindow.h"
 
@@ -34,6 +36,20 @@ int main(int argc, char *argv[]) {
     QApplication::setOrganizationDomain("wgr.local");
     app.setQuitOnLastWindowClosed(false);
     app.setWindowIcon(makeAppIcon());
+
+    // 中文本地化：加载 Qt 自带简体中文翻译，覆盖 QColorDialog（「…」自定义颜色
+    // 对话框）、文本框右键菜单等全部 Qt 标准件文案。随 exe 部署
+    // translations\qtbase_zh_CN.qm；查找顺序：exe\translations → exe 目录 →
+    // Qt 安装目录（开发机兜底）。缺失时静默回退英文，不影响功能。
+    QTranslator *qtZh = new QTranslator(&app);
+    const QString appDir = QCoreApplication::applicationDirPath();
+    if (!qtZh->load("qtbase_zh_CN", appDir + "/translations")
+        && !qtZh->load("qtbase_zh_CN", appDir)
+        && !qtZh->load("qtbase_zh_CN",
+                       QLibraryInfo::path(QLibraryInfo::TranslationsPath))) {
+        // 三处均无 .qm（如未部署 translations 目录且非开发机）：静默回退英文
+    }
+    app.installTranslator(qtZh);
 
     // 单实例：开机自启与手动启动并存时，后启动的进程直接退出（锁文件在 exe 同目录，D 盘）
     QLockFile instanceLock(QDir(QCoreApplication::applicationDirPath()).filePath("wgr.lock"));

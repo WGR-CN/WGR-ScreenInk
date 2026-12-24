@@ -232,6 +232,60 @@ private:
     bool m_hoverDown = false;
 };
 
+// 「…」自定义颜色按钮：36×36 逻辑像素（DIP）整钮热区，触控环境下可达性达标；
+// 自绘三个加粗圆点（点径 4.6px、圆心距 5.6px），比原 12px 字形「…」更大更实，
+// 对比度更高。hover/pressed 背景沿用 QToolButton QSS 同款配色，圆角 13px 保持
+// 液态玻璃风格一致。整钮即热区，不做"图标放大热区不变"的半吊子改法。
+class MoreColorButton : public QToolButton {
+public:
+    explicit MoreColorButton(QWidget *parent) : QToolButton(parent) {
+        setFixedSize(36, 36);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::NoFocus);
+        setToolTip(QStringLiteral("自定义颜色"));
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        QPainterPath path;
+        path.addRoundedRect(QRectF(rect()), 13, 13);
+        if (isDown())
+            p.fillPath(path, QColor(0, 0, 0, 24));
+        else if (underMouse())
+            p.fillPath(path, QColor(255, 255, 255, 150));
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(29, 29, 31, 235));
+        const qreal cy = height() / 2.0;
+        const qreal step = 5.6;
+        const qreal r = 2.3;
+        const qreal startX = width() / 2.0 - step;
+        for (int i = 0; i < 3; ++i)
+            p.drawEllipse(QPointF(startX + i * step, cy), r, r);
+    }
+
+    void enterEvent(QEnterEvent *e) override { QToolButton::enterEvent(e); update(); }
+    void leaveEvent(QEvent *e) override { QToolButton::leaveEvent(e); update(); }
+};
+
+// 色块 tooltip 的中文显示名：预设色用中文名+色值（原为纯十六进制码），
+// 自定义色回退十六进制。中文文案统一在此处维护，不在多处硬编码。
+static QString colorDisplayName(const QColor &c) {
+    static const QHash<QString, QString> names = {
+        {QStringLiteral("#FF3B30"), QStringLiteral("红色")},
+        {QStringLiteral("#FF9F0A"), QStringLiteral("橙色")},
+        {QStringLiteral("#FFD60A"), QStringLiteral("黄色")},
+        {QStringLiteral("#30D158"), QStringLiteral("绿色")},
+        {QStringLiteral("#0A84FF"), QStringLiteral("蓝色")},
+        {QStringLiteral("#FFFFFF"), QStringLiteral("白色")},
+        {QStringLiteral("#000000"), QStringLiteral("黑色")},
+    };
+    const QString hex = c.name().toUpper();
+    const QString zh = names.value(hex);
+    return zh.isEmpty() ? hex : zh + QStringLiteral("（") + hex + QStringLiteral("）");
+}
+
 Toolbar::Toolbar(QWidget *parent)
     : QWidget(parent, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
                         | Qt::NoDropShadowWindowHint) {
@@ -317,7 +371,7 @@ Toolbar::Toolbar(QWidget *parent)
     lay->addWidget(makeSeparator());
     for (const char *c : {"#FF3B30", "#FF9F0A", "#FFD60A", "#30D158", "#0A84FF", "#FFFFFF", "#000000"})
         lay->addWidget(makeColorButton(QColor(c)));
-    m_moreColor = makeActionButton("…", "自定义颜色");
+    m_moreColor = new MoreColorButton(m_panel);
     m_moreColor->setFocusPolicy(Qt::NoFocus);
     connect(m_moreColor, &QToolButton::clicked, this, [this] {
         const QColor c = QColorDialog::getColor(m_color, this, "选择画笔颜色");
@@ -341,6 +395,9 @@ Toolbar::Toolbar(QWidget *parent)
         emit widthSelected(qreal(v));
     });
     lay->addWidget(m_widthSlider);
+    // 粗细调节与右端动作按钮（收起/退出放映）之间的竖向分区线：
+    // 普通/放映模式均显示（同位替换按钮共用此分隔），复用既有 sep 样式
+    lay->addWidget(makeSeparator());
     // 最右端按钮按模式替换：普通=收起，放映=退出放映（同位互斥，放映中不提供收起）
     QToolButton *btnCollapse = makeActionButton("收起", "收起工具栏：屏幕左右两侧边缘可重新展开");
     btnCollapse->setFocusPolicy(Qt::NoFocus);
@@ -411,7 +468,7 @@ QToolButton *Toolbar::makeColorButton(const QColor &c) {
     b->setCheckable(true);
     b->setAutoExclusive(true);
     b->setCursor(Qt::PointingHandCursor);
-    b->setToolTip(c.name());
+    b->setToolTip(colorDisplayName(c));
     b->setStyleSheet(QString("QToolButton { background: %1; }").arg(c.name()));
     m_colorButtons.insert(b, c);
     if (c == m_color) b->setChecked(true);
