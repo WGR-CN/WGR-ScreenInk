@@ -14,12 +14,16 @@ Item {
     // 容器窗口目标尺寸（QmlToolbar C++ 端读取并 resize 窗口）
     // pill 高 56 + 底部阴影边距 14 + 顶部余量 6 = 76；弹层高度另计
     readonly property int pillH: 76
-    readonly property int popupH: popup === "color" ? 168
-                                 : popup === "brush" ? 196
+    readonly property int popupH: popup === "color" ? 180
+                                 : popup === "brush" ? 208
                                  : popup === "settings" ? 432
-                                 : 270
+                                 : (root.slideshow ? 124 : 204)
     width: collapsed ? 96 : (popup === "settings" ? 656 : 640)
-    height: collapsed ? 16 : (popup === "" ? pillH : pillH + popupH)
+    height: collapsed ? 16 : (popup === ""
+                              ? (root.slideshow ? 124 : pillH)
+                              : pillH + popupH)
+    // 放映态 pill 更宽，容纳 "退出放映" 按钮而不溢出
+    readonly property int toolbarWidth: root.slideshow ? 592 : 520
 
     function closeAll() { bridge.closePopup() }
 
@@ -79,7 +83,7 @@ Item {
         visible: root.popup === "settings" && !root.collapsed
         backdropSource: null           // 与工具栏一致：生产无 QML 内部背景源，玻璃自动降级
         versionText: bridge.appVersion
-        buildLabel: "Production"
+        buildLabel: "UI Candidate"
     }
 
     // ---- 放映页码翻页 chip（pill 上方居中，仅放映模式显示） ----
@@ -131,7 +135,7 @@ Item {
         z: 10
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
         visible: !root.collapsed
-        width: 520
+        width: root.toolbarWidth
         backdropSource: null            // 生产：无 QML 内部背景源，玻璃面板自动降级为 tint+噪点
         currentTool: bridge.qmlTool
         canUndo: bridge.canUndo

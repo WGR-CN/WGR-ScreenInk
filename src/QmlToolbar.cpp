@@ -113,7 +113,11 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::qmlToolChanged, this, [this](int t) {
         emit toolSelected(static_cast<int>(qmlToTool(t)));
     });
-    connect(m_bridge, &WgrBridge::colorPicked, this, &QmlToolbar::colorSelected);
+    connect(m_bridge, &WgrBridge::colorPicked, this, [this](const QColor &c) {
+        m_bridge->setCurrentColor(c);   // 同步选中环/笔刷预览
+        emit colorSelected(c);
+    });
+    connect(m_bridge, &WgrBridge::brushWidthChanged, this, &QmlToolbar::widthSelected);
     connect(m_bridge, &WgrBridge::undoRequested, this, &QmlToolbar::undoRequested);
     connect(m_bridge, &WgrBridge::redoRequested, this, &QmlToolbar::redoRequested);
     connect(m_bridge, &WgrBridge::clearRequested, this, &QmlToolbar::clearRequested);
@@ -152,9 +156,16 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     // 几何同步：弹层开合 / 收起展开都会改变 QML 根尺寸
     connect(m_bridge, &WgrBridge::popupChanged, this, &QmlToolbar::syncWindowGeometry);
     connect(m_bridge, &WgrBridge::collapsedChanged, this, &QmlToolbar::syncWindowGeometry);
+    connect(m_bridge, &WgrBridge::slideshowChanged, this, &QmlToolbar::syncWindowGeometry);
 }
 
-QmlToolbar::~QmlToolbar() = default;
+QmlToolbar::~QmlToolbar() {
+    // QML 绑定引用 bridge：先销毁 QML 场景再让 QObject 子对象析构，避免退出期空引用告警
+    delete m_view;          // QQuickWidget 及其 QML 引擎先于 WgrBridge 析构
+    m_view = nullptr;
+    delete m_leftHandle;
+    delete m_rightHandle;
+}
 
 void QmlToolbar::setActive(Tool t) {
     m_bridge->setQmlTool(toolToQml(t));
@@ -248,6 +259,11 @@ void QmlToolbar::setAutostart(bool on) {
     m_bridge->setAutostart(on);
 }
 
+void QmlToolbar::openSettings() {
+    if (m_collapsed || !isVisible()) expand();
+    m_bridge->openPopup(QStringLiteral("settings"));
+}
+
 void QmlToolbar::enforceTopmost() {
 #ifdef Q_OS_WIN
     const auto pin = [](QWidget *w) {
@@ -271,8 +287,10 @@ void QmlToolbar::updateHandlesGeometry() {
 }
 
 int QmlToolbar::pillBottomOffset() const {
-    // 收起细条：条高 8 位于窗口底部（窗口高 16）
-    return m_collapsed ? 16 : 62;   // 正常：顶部余量 6 + pill 56
+    // 收起细条：窗口高 16，条底贴窗口底；正常/弹层：qml_toolbar.qml 中 pill 底距根底部 10px
+    const int rootH = (m_view && m_view->rootObject())
+                          ? qRound(m_view->rootObject()->height()) : 76;
+    return m_collapsed ? rootH : qMax(0, rootH - 10);
 }
 
 void QmlToolbar::syncWindowGeometry() {
@@ -284,7 +302,7 @@ void QmlToolbar::syncWindowGeometry() {
                            : QRect();
     const int w = root.width() > 0 ? root.width() : 640;
     const int h = root.height() > 0 ? root.height() : 76;
-    // pill 视觉底缘锚点固定：窗口顶 = 锚点 - pill 底部偏移（弹层向上扩展，pill 不动）
+    // pill 视觉底缘锚点固定：窗口顶 = 锚点 - pill 底在窗口内的偏移（弹层向上扩展，pill 不动）
     const int y = static_cast<int>(m_anchorBottom) - pillBottomOffset();
     const int x = s->geometry().center().x() - w / 2;
     setGeometry(x, y, w, h);

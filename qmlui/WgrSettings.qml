@@ -22,13 +22,29 @@ WgrGlassPanel {
     ]
     // setting rows per card as "label|description" strings (QML-safe, no object literals)
     readonly property var cardRows: [
-        ["放映联动|PowerPoint 放映时自动贴边与翻页", "退出方式|仅通过托盘菜单退出程序"],
+        ["开机自启|登录 Windows 后自动启动 WGR", "放映联动|PowerPoint 放映时自动贴边与翻页", "退出方式|仅通过托盘菜单退出程序"],
         ["深浅主题|跟随系统设置或手动切换", "玻璃效果|GPU 实时背景模糊，低性能设备自动降级"],
         ["触控书写|优先触控，兼容键鼠与数位板", "多指手势|双指橡皮与手掌屏蔽"],
         ["窗口置顶|批注层始终位于内容之上", "贴边停靠|工具栏自动贴屏幕下缘"],
-        ["触控书写|优先触控，兼容键鼠与数位板", "防误触|多指识别与手掌屏蔽"],
-        ["检查更新|手动检查 GitHub 最新 Release", "反馈渠道|GitHub Issues"]
+        ["触控书写|优先触控，兼容键鼠与数位板", "多指手势|双指橡皮与手掌屏蔽"],
+        ["防误触|多指识别与手掌屏蔽", "边缘保护|贴边书写时避免误触"],
+        ["版本信息|WGR-ScreenInk 现代 UI 候选版", "构建类型|独立候选构建，不影响生产 classic"],
+        ["开源许可|GPL-3.0-or-later", "项目仓库|github.com/WGR-CN/WGR-ScreenInk"]
     ]
+
+    // 仅对已有真实后端的状态显示开关，其余行保持说明文本
+    function isSwitchable(navIdx, cardIdx, rowIdx) {
+        return navIdx === 0 && ((cardIdx === 0 && rowIdx === 0) || (cardIdx === 1 && rowIdx === 0))
+    }
+    function switchChecked(navIdx, cardIdx, rowIdx) {
+        if (navIdx === 0 && cardIdx === 0 && rowIdx === 0) return bridge.autostart
+        if (navIdx === 0 && cardIdx === 1 && rowIdx === 0) return WgrTheme.dark
+        return false
+    }
+    function toggleRow(navIdx, cardIdx, rowIdx) {
+        if (navIdx === 0 && cardIdx === 0 && rowIdx === 0) bridge.autostartToggleRequested()
+        else if (navIdx === 0 && cardIdx === 1 && rowIdx === 0) WgrTheme.toggleTheme()
+    }
 
     // left navigation rail
     Rectangle {
@@ -91,6 +107,7 @@ WgrGlassPanel {
             model: root.cardTitles[root.navIndex]
 
             Rectangle {
+                readonly property int cardIdx: index
                 width: parent.width
                 height: cardColumn.height + WgrTheme.md * 2
                 radius: WgrTheme.rControl
@@ -112,14 +129,15 @@ WgrGlassPanel {
 
                     // setting rows: "label|description" string -> split for display
                     Repeater {
-                        model: root.cardRows[root.navIndex * 2 + index]
+                        model: root.cardRows[root.navIndex * 2 + cardIdx]
 
                         Row {
                             width: parent.width
                             spacing: WgrTheme.md
 
                             Column {
-                                width: parent.width - 60
+                                width: root.isSwitchable(root.navIndex, cardIdx, index)
+                                       ? parent.width - 60 : parent.width
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 2
 
@@ -138,7 +156,9 @@ WgrGlassPanel {
                             }
                             WgrSwitch {
                                 anchors.verticalCenter: parent.verticalCenter
-                                checked: index === 0
+                                visible: root.isSwitchable(root.navIndex, cardIdx, index)
+                                checked: root.switchChecked(root.navIndex, cardIdx, index)
+                                onToggled: root.toggleRow(root.navIndex, cardIdx, index)
                             }
                         }
                     }

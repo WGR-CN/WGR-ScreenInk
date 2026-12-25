@@ -262,10 +262,12 @@ bool MainWindow::start() {
     connect(m_toolbar, &ToolbarShell::toolSelected, this, &MainWindow::onToolSelected);
     connect(m_toolbar, &ToolbarShell::colorSelected, this, [this](const QColor &c) {
         m_overlay->setColor(c);
+        m_toolbar->setColor(c);
         refocusOverlay();
     });
     connect(m_toolbar, &ToolbarShell::widthSelected, this, [this](qreal w) {
         m_overlay->setPenWidth(w);
+        m_toolbar->setWidth(w);
         refocusOverlay();
     });
     connect(m_toolbar, &ToolbarShell::undoRequested, this, [this] {
@@ -302,6 +304,12 @@ bool MainWindow::start() {
         if (m_toolbar->isShown()) m_toolbar->collapse();
         else m_toolbar->expand();
     });
+    if (m_toolbar->isModern()) {
+        QAction *actSettings = m_trayMenu->addAction("设置");
+        connect(actSettings, &QAction::triggered, this, [this] {
+            if (m_toolbar) m_toolbar->openSettings();
+        });
+    }
     QAction *actAuto = m_trayMenu->addAction("开机自启");
     actAuto->setCheckable(true);
     const bool autoOn = QSettings(settingsPath(), QSettings::IniFormat)
@@ -354,17 +362,21 @@ bool MainWindow::start() {
 }
 
 void MainWindow::setAutostart(bool on) {
-#ifdef Q_OS_WIN
-    // 开机自启：写入 HKCU Run 键（仅一个字符串值，不占磁盘空间）
-    QSettings run("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-                  QSettings::NativeFormat);
-    if (on)
-        run.setValue("WGR", QString("\"%1\"").arg(
-                         QDir::toNativeSeparators(QCoreApplication::applicationFilePath())));
-    else
-        run.remove("WGR");
-#endif
     QSettings s(settingsPath(), QSettings::IniFormat);
+    // 候选/隔离运行保护：settings.ini 里 ui/manageAutostart=false 时仅保存本地状态，
+    // 不写 HKCU Run（避免现代 UI 候选版覆盖或删除生产 classic 的开机自启项）。
+    if (s.value("ui/manageAutostart", true).toBool()) {
+#ifdef Q_OS_WIN
+        // 开机自启：写入 HKCU Run 键（仅一个字符串值，不占磁盘空间）
+        QSettings run("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                      QSettings::NativeFormat);
+        if (on)
+            run.setValue("WGR", QString("\"%1\"").arg(
+                             QDir::toNativeSeparators(QCoreApplication::applicationFilePath())));
+        else
+            run.remove("WGR");
+#endif
+    }
     s.setValue("ui/autostart", on);
 }
 

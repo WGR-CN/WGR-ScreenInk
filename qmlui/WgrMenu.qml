@@ -22,7 +22,7 @@ WgrGlassPanel {
                    ? [ { name: "退出放映", icon: "close", shortcut: "", danger: false, check: false },
                        { name: "退出 WGR", icon: "close", shortcut: "", danger: true,  check: false } ]
                    : [ { name: "开机自启", icon: "check", shortcut: "", danger: false, check: bridge.autostart },
-                       { name: "设置", icon: "menu", shortcut: "", danger: false, check: false },
+                       { name: "设置", icon: "settings", shortcut: "", danger: false, check: false },
                        { name: "切换主题", icon: "theme", shortcut: "", danger: false, check: false },
                        { name: "退出 WGR", icon: "close", shortcut: "", danger: true,  check: false } ]
 

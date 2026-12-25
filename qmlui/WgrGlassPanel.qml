@@ -82,6 +82,7 @@ Item {
         // tint wash
         Rectangle {
             anchors.fill: parent
+            radius: root.radius
             color: root.tint
         }
 

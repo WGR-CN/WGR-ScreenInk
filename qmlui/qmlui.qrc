@@ -1,6 +1,7 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
     <qresource prefix="/qmlui">
+        <file>qmldir</file>
         <file>qml_toolbar.qml</file>
         <file>WgrTheme.qml</file>
         <file>WgrGlassPanel.qml</file>

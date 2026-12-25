@@ -32,5 +32,6 @@ Item {
     }
 
     HoverHandler { cursorShape: Qt.PointingHandCursor }
-    TapHandler { onTapped: { root.checked = !root.checked; root.toggled() } }
+    // 状态由宿主/父级绑定驱动：点击只发出请求，避免内部赋值打断外部属性绑定
+    TapHandler { onTapped: root.toggled() }
 }

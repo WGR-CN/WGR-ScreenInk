@@ -16,3 +16,7 @@ toolchain/ui-prototype/build-proto-qwg/
 toolchain/ui-prototype/shots/
 toolchain/ui-prototype/vendor/
 toolchain/ui-prototype/pytools/
+
+# ui-recovery 独立构建与候选发布目录（不纳入源码版本库）
+/bin-m3/
+/release/

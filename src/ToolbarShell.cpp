@@ -124,6 +124,12 @@ void ToolbarShell::setAutostart(bool on) {
     Q_UNUSED(on);   // classic 工具栏无自启开关显示
 }
 
+void ToolbarShell::openSettings() {
+#ifdef WGR_QML_UI
+    if (m_implModern) m_modern->openSettings();
+#endif
+}
+
 bool ToolbarShell::isCollapsed() const {
 #ifdef WGR_QML_UI
     if (m_implModern) return m_modern->isCollapsed();

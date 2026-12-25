@@ -31,6 +31,7 @@ public:
     void expand();
     void showCollapsed();                   // 启动即贴边收起
     void setAutostart(bool on);             // 宿主推送当前自启状态
+    void openSettings();                    // 托盘菜单打开设置中心（收起/隐藏则先展开）
     bool isCollapsed() const { return m_collapsed; }
     bool isShown() const { return isVisible(); }
     void enforceTopmost();                  // 置顶看门狗：重新压过放映窗口等 TOPMOST

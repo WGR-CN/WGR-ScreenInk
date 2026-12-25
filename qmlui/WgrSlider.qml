@@ -48,17 +48,25 @@ Item {
     }
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+    property real _dragStartX: 0
     DragHandler {
         id: drag
         target: null
         xAxis.enabled: true
-        onActiveChanged: if (!active) root.value = computedValue()
-        onTranslationChanged: root.value = computedValue()
+        onActiveChanged: {
+            if (active) root._dragStartX = handleX
+            else root.value = computedValue()
+        }
+        onActiveTranslationChanged: {
+            if (!active) return
+            handleX = Math.max(0, Math.min(track.width - 18, root._dragStartX + activeTranslation.x))
+            root.value = computedValue()
+        }
     }
     TapHandler {
         onTapped: (eventPoint) => {
-            const local = root.mapFromItem(root.parent, eventPoint.position)
-            handleX = Math.max(0, Math.min(track.width - 18, local.x - 9))
+            const localX = eventPoint.position.x
+            handleX = Math.max(0, Math.min(track.width - 18, localX - 9))
             root.value = computedValue()
         }
     }
