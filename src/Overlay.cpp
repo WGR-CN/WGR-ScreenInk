@@ -8,7 +8,6 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPathStroker>
 #include <QScreen>
 #include <QTouchEvent>
 
@@ -125,16 +124,14 @@ void Overlay::drawStroke(QPainter &p, const Stroke &s) const {
     if (s.points.isEmpty()) return;
     const QPainterPath path = s.path();
     if (s.kind == Stroke::Highlighter) {
-        // 用描边轮廓一次性填充：同一笔重叠处不会加深
-        QPainterPathStroker stroker;
-        stroker.setWidth(s.width);
-        stroker.setCapStyle(Qt::RoundCap);
-        stroker.setJoinStyle(Qt::RoundJoin);
+        // 用描边轮廓一次性填充：同一笔重叠处不会加深。
+        // P2：轮廓由 Stroke::outline() 缓存（stroker 只算一次，提交/重建/
+        // 区域重绘/淡出动画全部复用），颜色与透明度仍在填充时设置。
         QColor c = s.color;
         c.setAlpha(96);
         p.setPen(Qt::NoPen);
         p.setBrush(c);
-        p.drawPath(stroker.createStroke(path));
+        p.drawPath(s.outline());
     } else {
         p.setPen(QPen(s.color, s.width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         p.setBrush(Qt::NoBrush);

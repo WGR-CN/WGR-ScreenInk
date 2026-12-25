@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QLineF>
 #include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QPointF>
 #include <QRectF>
 #include <QSizeF>
@@ -45,6 +46,7 @@ struct Stroke {
         const QRectF c(pt, QSizeF(1, 1));
         m_boundsRaw = m_boundsRaw.isNull() ? c : m_boundsRaw.united(c);
         m_boundsValid = false;
+        m_outlineValid = false;   // 荧光笔轮廓缓存随点集失效
     }
 
     // 平滑路径（增量缓存）：以中点为锚点的二次贝塞尔
@@ -86,6 +88,31 @@ struct Stroke {
             p.lineTo(points.last());
         }
         return p;
+    }
+
+    // 荧光笔描边轮廓缓存（P2）：QPainterPathStroker 结果惰性缓存。
+    // 仅荧光笔绘制路径调用；普通画笔不触碰（零额外开销）。
+    // 几何与颜色无关（颜色/透明度在填充时设置），width 变化时自动重建。
+    // 追加新点、拷贝、撤销/重做/翻页桶均为值语义整体拷贝，不会引用错位缓存。
+    QPainterPath outline() const {
+        if (m_outlineValid && m_outlineWidth == width) return m_outline;
+        QPainterPathStroker stroker;
+        stroker.setWidth(width);
+        stroker.setCapStyle(Qt::RoundCap);
+        stroker.setJoinStyle(Qt::RoundJoin);
+        m_outline = stroker.createStroke(path());
+        m_outlineWidth = width;
+        m_outlineValid = true;
+        return m_outline;
+    }
+
+    // 全量参考实现（P2 一致性测试对照，勿删除）：现算 stroker + 全量路径
+    QPainterPath outlineFromScratch() const {
+        QPainterPathStroker stroker;
+        stroker.setWidth(width);
+        stroker.setCapStyle(Qt::RoundCap);
+        stroker.setJoinStyle(Qt::RoundJoin);
+        return stroker.createStroke(pathFromScratch());
     }
 
     // 含笔宽的包围盒（O(1) 读：增量 united + margin 膨胀）
@@ -136,4 +163,7 @@ private:
     mutable QRectF m_boundsRaw;
     mutable QRectF m_bounds;
     mutable bool m_boundsValid = false;
+    mutable QPainterPath m_outline;
+    mutable qreal m_outlineWidth = 0.0;
+    mutable bool m_outlineValid = false;
 };
