@@ -75,7 +75,7 @@ protected:
         QPainterPath path;
         path.addRoundedRect(r, rad, rad);
         p.fillPath(path, bg);
-        // 向内箭头（三角）
+        // 向内箭头（三角）：左右两侧尖端均指向屏幕内侧
         const qreal cx = width() / 2.0, cy = height() / 2.0;
         QPolygonF tri;
         if (m_side == Left) tri << QPointF(cx + 4, cy - 9) << QPointF(cx - 4, cy) << QPointF(cx + 4, cy + 9);
@@ -284,8 +284,8 @@ void QmlToolbar::syncWindowGeometry() {
                            : QRect();
     const int w = root.width() > 0 ? root.width() : 640;
     const int h = root.height() > 0 ? root.height() : 76;
-    // pill 视觉底缘锚点固定：窗口底 = 锚点 + (窗口高 - pill 底偏移)
-    const int y = static_cast<int>(m_anchorBottom) - (pillBottomOffset() - h);
+    // pill 视觉底缘锚点固定：窗口顶 = 锚点 - pill 底部偏移（弹层向上扩展，pill 不动）
+    const int y = static_cast<int>(m_anchorBottom) - pillBottomOffset();
     const int x = s->geometry().center().x() - w / 2;
     setGeometry(x, y, w, h);
 }
