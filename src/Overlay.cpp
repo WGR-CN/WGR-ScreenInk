@@ -205,6 +205,7 @@ void Overlay::paintCacheStroke(const Stroke &s) {
 
 void Overlay::rebuildCacheRegion(const QRectF &areaF) {
     if (!m_cacheValid || m_inkCache.size() != size()) return;
+    m_bmpRoundStart = m_bmpClock;   // 淘汰只针对跨轮冷位图（thrashing 保护）
     // 外扩 2px 缓解抗锯齿边缘在裁剪边界上的截断差异
     QRect area = areaF.toAlignedRect().adjusted(-2, -2, 2, 2)
                      .intersected(m_inkCache.rect());
@@ -218,9 +219,141 @@ void Overlay::rebuildCacheRegion(const QRectF &areaF) {
     p.setCompositionMode(QPainter::CompositionMode_SourceOver);
     p.setClipRect(area);
     const QRectF clipF(area);
-    for (const Stroke &s : m_strokes)
-        if (s.bounds().intersects(clipF)) drawStroke(p, s);
+    const QRect areaRect(area);
+    // P4：相交笔优先用已光栅化的单笔位图合成（惰性建立、LRU 预算管理），
+    // 位图缺失（首次/被淘汰/预算耗尽）时回退矢量绘制——两条路径输出
+    // 逐像素一致（位图合成与矢量绘制在同一 raster 管线下数学等价）。
+    // 位图合成用"可见子矩形"绘制而非整张+clip：Qt raster 对带 clip 的
+    // drawImage 走 generic 逐像素路径，大位图小 clip 时远慢于矢量；
+    // 子矩形裁剪后目标矩形天然落在区域内，无 clip 的 raster fast path，
+    // 且可见像素集合与 clip 版完全相同（输出逐像素一致）。
+    for (int i = 0; i < m_strokes.size(); ++i) {
+        const Stroke &s = m_strokes[i];
+        if (!s.bounds().intersects(clipF)) continue;
+        if (ensureStrokeBitmap(i)) {
+            const StrokeBitmap &b = m_bmpPool[i];
+            const QRect bm(b.pos, b.img.size());
+            const QRect vis = bm.intersected(areaRect);
+            if (!vis.isEmpty()) {
+                // 临时关闭 clip：位图子矩形已完全落在区域内，
+                // 无 clip 的 drawImage 走 raster fast path（SIMD blend）
+                p.setClipping(false);
+                p.drawImage(vis.topLeft(), b.img,
+                            QRect(vis.topLeft() - bm.topLeft(), vis.size()));
+                p.setClipRect(areaRect);
+            }
+        } else {
+            drawStroke(p, s);
+        }
+    }
     p.end();
+}
+
+// ---- 单笔迹位图缓存（P4） ----
+
+bool Overlay::ensureStrokeBitmap(int i) {
+    if (m_bmpBudget <= 0) return false;   // 预算 0 = 禁用位图层（纯矢量兜底）
+    if (i < 0 || i >= m_bmpPool.size()) return false;
+    if (m_bmpPool[i].valid) {
+        m_bmpStamp[i] = ++m_bmpClock;   // LRU touch
+        return true;
+    }
+    const Stroke &s = m_strokes[i];
+    if (s.points.isEmpty()) return false;
+    // 位图边界 = 笔迹包围盒（已含 width/2+2 margin）外扩 2px，
+    // 覆盖完整抗锯齿外沿，合成时无边缘截断
+    const QRect r = s.bounds().toAlignedRect().adjusted(-2, -2, 2, 2)
+                        .intersected(QRect(0, 0, width(), height()));
+    if (r.isEmpty()) return false;
+    // 预算预检（光栅化之前，避免白做矢量光栅化）：
+    // 1) 单笔位图超过预算的笔永远放不下，直接矢量兜底；
+    // 2) 池满时统计"跨轮冷位图"（本轮未 touch 的）可腾出的字节，
+    //    腾不出（working set 超预算的滚动场景）也直接矢量兜底——
+    //    消除建/淘汰/重建 thrashing，热重建退化为"位图命中 + 矢量兜底"，
+    //    性能不劣于纯矢量路径
+    const qlonglong estBytes = qlonglong(r.width()) * r.height() * 4;
+    if (estBytes > m_bmpBudget) return false;
+    if (m_bmpBytes + estBytes > m_bmpBudget) {
+        qlonglong coldBytes = 0;
+        for (int k = 0; k < m_bmpPool.size(); ++k) {
+            if (k == i || !m_bmpPool[k].valid) continue;
+            if (m_bmpStamp[k] < m_bmpRoundStart)
+                coldBytes += m_bmpPool[k].img.sizeInBytes();
+        }
+        if (m_bmpBytes - coldBytes + estBytes > m_bmpBudget) return false;
+    }
+    QImage img(r.size(), QImage::Format_ARGB32_Premultiplied);
+    if (img.isNull()) return false;
+    img.fill(Qt::transparent);
+    QPainter q(&img);
+    q.setRenderHint(QPainter::Antialiasing);
+    q.translate(-r.topLeft());
+    drawStroke(q, s);
+    q.end();
+    const qlonglong bytes = img.sizeInBytes();
+    // 预算检查：超限时仅淘汰"跨轮冷位图"（本轮尚未 touch 的）腾位；
+    // 无跨轮冷位图可淘汰（池满且内容都是本轮/近轮热数据 = working set
+    // 超预算的滚动场景）时放弃建位图、回退矢量兜底，绝不超限直建。
+    // 这保证字节统计恒 ≤ 预算，且热重建退化为"位图命中部分 + 矢量兜底
+    // 其余"，性能不劣于纯矢量路径（消除建/淘汰/重建的 thrashing 开销）。
+    if (m_bmpBytes + bytes > m_bmpBudget) {
+        while (m_bmpBytes + bytes > m_bmpBudget) {
+            int oldest = -1;
+            for (int k = 0; k < m_bmpPool.size(); ++k) {
+                if (k == i || !m_bmpPool[k].valid) continue;
+                // 只淘汰跨轮冷位图：本轮已 touch 的（stamp ≥ roundStart）不淘汰
+                if (m_bmpStamp[k] < m_bmpRoundStart
+                    && (oldest < 0 || m_bmpStamp[k] < m_bmpStamp[oldest]))
+                    oldest = k;
+            }
+            if (oldest < 0) return false;   // 池满且全为热数据：矢量兜底
+            dropStrokeBitmap(oldest);
+        }
+    }
+    m_bmpPool[i].img = img;
+    m_bmpPool[i].pos = r.topLeft();
+    m_bmpPool[i].valid = true;
+    m_bmpBytes += bytes;
+    m_bmpStamp[i] = ++m_bmpClock;
+    return true;
+}
+
+void Overlay::dropStrokeBitmap(int i) {
+    if (i < 0 || i >= m_bmpPool.size()) return;
+    if (m_bmpPool[i].valid) {
+        m_bmpBytes -= m_bmpPool[i].img.sizeInBytes();
+        m_bmpPool[i] = StrokeBitmap{};
+        m_bmpStamp[i] = 0;
+    }
+}
+
+void Overlay::bmpPoolAppend() {
+    m_bmpPool.append(StrokeBitmap{});
+    m_bmpStamp.append(0);
+}
+
+void Overlay::bmpPoolRemoveAt(int idx) {
+    dropStrokeBitmap(idx);
+    m_bmpPool.removeAt(idx);
+    m_bmpStamp.removeAt(idx);
+}
+
+void Overlay::bmpPoolInsertAt(int idx) {
+    m_bmpPool.insert(idx, StrokeBitmap{});
+    m_bmpStamp.insert(idx, 0);
+}
+
+void Overlay::bmpPoolReset(int n) {
+    // 全部释放（字节统计归零）后重建 n 个 invalid 占位
+    m_bmpPool.clear();
+    m_bmpStamp.clear();
+    m_bmpBytes = 0;
+    m_bmpPool.resize(n);
+    m_bmpStamp.resize(n);
+    for (int i = 0; i < n; ++i) {
+        m_bmpPool[i] = StrokeBitmap{};
+        m_bmpStamp[i] = 0;
+    }
 }
 
 void Overlay::resizeEvent(QResizeEvent *e) {
@@ -308,6 +441,8 @@ void Overlay::mouseReleaseEvent(QMouseEvent *e) {
             m_undo.push(a);
             // P0：新提交笔迹直接增画到缓存（O(1条笔)，无需全量重建）
             paintCacheStroke(m_current);
+            // P4：位图池同步追加 invalid 占位（惰性，不立即分配）
+            bmpPoolAppend();
         }
         m_current = Stroke();
         emit changed();
@@ -326,6 +461,8 @@ void Overlay::eraseAt(const QPointF &pos) {
                                      : affected.united(m_strokes[hits[k]].bounds());
         m_pendingEraseStrokes.prepend(m_strokes[hits[k]]);
         m_pendingEraseIndices.prepend(hits[k]);
+        // P4：先释放该笔位图（字节回收）再同步移除条目，保持与 m_strokes 平行
+        bmpPoolRemoveAt(hits[k]);
         m_strokes.removeAt(hits[k]);
     }
     // P0：区域重建缓存（清区后按原序重绘相交笔），屏幕只刷新该区域，
@@ -343,12 +480,14 @@ QRectF Overlay::applyAction(const Action &a, bool isUndo) {
         if (isUndo) {
             if (!m_strokes.isEmpty()) {
                 affected = m_strokes.last().bounds();
+                bmpPoolRemoveAt(m_strokes.size() - 1);  // P4：先释放位图再移除
                 m_strokes.removeLast();
             }
         } else if (!a.strokes.isEmpty()) {
             m_strokes.append(a.strokes.first());
             // P0：重做提交 → 增画到缓存，无需区域重建
             paintCacheStroke(a.strokes.first());
+            bmpPoolAppend();  // P4：位图池同步占位
             affected = a.strokes.first().bounds();
         }
         break;
@@ -356,6 +495,7 @@ QRectF Overlay::applyAction(const Action &a, bool isUndo) {
         if (isUndo) {
             for (int k = 0; k < a.indices.size() && k < a.strokes.size(); ++k) {
                 m_strokes.insert(a.indices[k], a.strokes[k]);
+                bmpPoolInsertAt(a.indices[k]);  // P4：原索引占位（惰性重建）
                 affected = affected.isNull() ? a.strokes[k].bounds()
                                              : affected.united(a.strokes[k].bounds());
             }
@@ -363,6 +503,7 @@ QRectF Overlay::applyAction(const Action &a, bool isUndo) {
             for (int k = a.indices.size() - 1; k >= 0; --k) {
                 affected = affected.isNull() ? m_strokes[a.indices[k]].bounds()
                                              : affected.united(m_strokes[a.indices[k]].bounds());
+                bmpPoolRemoveAt(a.indices[k]);  // P4：先释放位图再同步移除
                 m_strokes.removeAt(a.indices[k]);
             }
         }
@@ -372,6 +513,8 @@ QRectF Overlay::applyAction(const Action &a, bool isUndo) {
         else m_strokes.clear();
         // 笔迹集合整体变化：缓存整体失效（惰性全量重建）
         invalidateInkCache();
+        // P4：位图池整体重置（旧位图全部回收，按新笔数重建占位）
+        bmpPoolReset(m_strokes.size());
         break;
     }
     return affected;
@@ -409,6 +552,7 @@ void Overlay::clear() {
     m_redo.clear();
     beginFade(m_strokes);
     m_strokes.clear();
+    bmpPoolReset(0);  // P4：清屏释放全部单笔位图
     invalidateInkCache();
     update();
     emit changed();
@@ -437,6 +581,9 @@ void Overlay::setSlideIndex(int idx) {
     m_undo = next.undo;
     m_redo = next.redo;
     invalidateInkCache();  // 翻页：整页笔迹替换，缓存整体失效（惰性全量重建）
+    // P4：翻页释放全部单笔位图（含旧页），新页按笔数重建 invalid 占位；
+    // 返回本页时首次区域重建将按需重建位图（冷），后续命中（热）
+    bmpPoolReset(m_strokes.size());
     debugLog(QString("slideInk: page %1 -> %2 (saved %3, loaded %4)")
                  .arg(m_slideIndex).arg(idx).arg(bucket.strokes.size()).arg(next.strokes.size()));
     m_slideIndex = idx;
@@ -449,6 +596,7 @@ void Overlay::resetInk() {
     m_slides.clear();
     m_slideIndex = -1;
     m_strokes.clear();
+    bmpPoolReset(0);  // P4：重置释放全部单笔位图
     m_fading.clear();
     m_undo.clear();
     m_redo.clear();
@@ -474,6 +622,7 @@ void Overlay::fadeOutAll() {
     if (!m_strokes.isEmpty()) {
         beginFade(m_strokes);
         m_strokes.clear();
+        bmpPoolReset(0);  // P4：淡出清屏释放全部单笔位图
     }
     invalidateInkCache();
     update();
@@ -639,6 +788,8 @@ bool Overlay::handleTouch(QTouchEvent *te) {
                     // 与单笔书写行为完全一致；结算顺序按事件内触点顺序，结果确定
                     // P0：新提交笔迹直接增画到缓存
                     paintCacheStroke(s);
+                    // P4：位图池同步追加 invalid 占位（惰性）
+                    bmpPoolAppend();
                 }
                 emit changed();
             } else if (m_touchErasePos.contains(id)) {

@@ -97,6 +97,30 @@ private:
     void rebuildCacheRegion(const QRectF &area); // 区域重建：清区后按原序重绘相交笔
     void invalidateInkCache() { m_cacheValid = false; }
 
+    // ---- 单笔迹独立位图缓存（P4，惰性 + LRU 预算，可丢弃渲染层） ----
+    // 区域重建时把"相交笔矢量重绘"替换为"已光栅化位图合成"。
+    // 惰性：提交/重做仍走矢量路径，不立即分配；首次区域重建需要某笔时
+    // 才建位图；预算（默认 64MB）超限时 LRU 淘汰最冷位图；位图缺失时
+    // 回退矢量绘制。位图随 m_strokes 生命周期同步（增删/翻页/清屏回收）。
+    struct StrokeBitmap {
+        QImage img;    // ARGB32_Premultiplied，位图自身坐标（含 AA 外沿余量）
+        QPoint pos;    // 位图左上角在逻辑坐标中的位置
+        bool valid = false;
+    };
+    bool ensureStrokeBitmap(int i);  // 惰性建/复用位图；false = 走矢量兜底
+    void dropStrokeBitmap(int i);    // 释放单笔位图并回收字节统计
+    void bmpPoolAppend();            // 提交笔迹同步：追加 invalid 占位
+    void bmpPoolRemoveAt(int idx);   // 笔迹删除同步：释放 + 移除条目
+    void bmpPoolInsertAt(int idx);   // 撤销恢复同步：按原索引插入占位
+    void bmpPoolReset(int n);        // 翻页/清屏/重置同步：全清 + n 个占位
+
+    QVector<StrokeBitmap> m_bmpPool;   // 与 m_strokes 一一对应（可部分 invalid）
+    QVector<qint64> m_bmpStamp;        // LRU 使用戳（与 m_bmpPool 平行）
+    qlonglong m_bmpBytes = 0;          // 实际分配字节（与缓存生命周期严格对应）
+    qlonglong m_bmpBudget = 64LL * 1024 * 1024;  // 位图预算（默认 64MB）
+    qint64 m_bmpClock = 0;             // 单调使用时钟
+    qint64 m_bmpRoundStart = 0;        // 本轮区域重建开始时的时钟（淘汰只针对跨轮冷位图）
+
     // ---- 多点触控（按触点唯一 ID 管理独立输入状态） ----
     bool handleTouch(QTouchEvent *te);
     // 终止全部活跃触点会话（翻页/清屏/切工具：丢弃未完成笔迹；
@@ -137,4 +161,5 @@ private:
     bool m_cacheValid = false;
 
     friend class TestOverlayTouch;  // 单元测试访问缓存内部（仅测试工程编译）
+    friend class BenchP4;           // 性能 bench 访问位图缓存内部（仅 bench 工程编译）
 };
