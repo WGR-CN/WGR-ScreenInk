@@ -1,0 +1,100 @@
+#pragma once
+// WGR - Writing Glass Realtime | GPL-3.0-or-later
+// M3 生产集成：QML 工具栏与宿主(QmlToolbar 容器)之间的数据桥。
+// 桥只做状态镜像与信号转发，不持有任何核心对象指针；
+// QML 层永远不直接触碰 Overlay / Stroke / 渲染缓存。
+#include <QColor>
+#include <QObject>
+#include <QString>
+
+class WgrBridge : public QObject {
+    Q_OBJECT
+    // QML 语义工具编号（与原型一致）：0 画笔 1 荧光笔 2 箭头(鼠标) 3 橡皮
+    Q_PROPERTY(int qmlTool READ qmlTool WRITE setQmlTool NOTIFY qmlToolChanged)
+    Q_PROPERTY(QColor currentColor READ currentColor WRITE setCurrentColor NOTIFY currentColorChanged)
+    Q_PROPERTY(qreal brushWidth READ brushWidth WRITE setBrushWidth NOTIFY brushWidthChanged)
+    Q_PROPERTY(bool canUndo READ canUndo WRITE setCanUndo NOTIFY canUndoChanged)
+    Q_PROPERTY(bool canRedo READ canRedo WRITE setCanRedo NOTIFY canRedoChanged)
+    Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY darkModeChanged)
+    Q_PROPERTY(bool slideshow READ slideshow WRITE setSlideshow NOTIFY slideshowChanged)
+    Q_PROPERTY(int pageCurrent READ pageCurrent WRITE setPageCurrent NOTIFY pageInfoChanged)
+    Q_PROPERTY(int pageTotal READ pageTotal WRITE setPageTotal NOTIFY pageInfoChanged)
+    Q_PROPERTY(bool collapsed READ collapsed WRITE setCollapsed NOTIFY collapsedChanged)
+    Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
+    Q_PROPERTY(QString popupOpen READ popupOpen NOTIFY popupChanged)
+    Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
+
+public:
+    explicit WgrBridge(QObject *parent = nullptr);
+
+    int qmlTool() const { return m_qmlTool; }
+    void setQmlTool(int t);
+    QColor currentColor() const { return m_currentColor; }
+    void setCurrentColor(const QColor &c);
+    qreal brushWidth() const { return m_brushWidth; }
+    void setBrushWidth(qreal w);
+    bool canUndo() const { return m_canUndo; }
+    void setCanUndo(bool v);
+    bool canRedo() const { return m_canRedo; }
+    void setCanRedo(bool v);
+    bool darkMode() const { return m_darkMode; }
+    void setDarkMode(bool v);
+    bool slideshow() const { return m_slideshow; }
+    void setSlideshow(bool v);
+    int pageCurrent() const { return m_pageCurrent; }
+    void setPageCurrent(int v);
+    int pageTotal() const { return m_pageTotal; }
+    void setPageTotal(int v);
+    bool collapsed() const { return m_collapsed; }
+    void setCollapsed(bool v);
+    bool autostart() const { return m_autostart; }
+    void setAutostart(bool v);
+    QString popupOpen() const { return m_popup; }
+    QString appVersion() const { return QStringLiteral("v1.1-m3"); }
+
+    // 宿主驱动的整体状态推送（QmlToolbar 各 setter 内部调用，同值短路防回环）
+    void pushPopup(const QString &name);
+
+signals:
+    // ---- QML -> 宿主（QmlToolbar 连接并映射为 Toolbar 兼容信号） ----
+    void colorPicked(const QColor &c);
+    void undoRequested();
+    void redoRequested();
+    void clearRequested();
+    void collapseRequested();
+    void expandRequested();
+    void quitRequested();
+    void exitShowRequested();
+    void pageFlipRequested(int delta);
+    void autostartToggleRequested();
+    // ---- 状态变化（宿主与 QML 双向感知） ----
+    void qmlToolChanged(int t);
+    void currentColorChanged(const QColor &c);
+    void brushWidthChanged(qreal w);
+    void canUndoChanged(bool v);
+    void canRedoChanged(bool v);
+    void darkModeChanged(bool v);
+    void slideshowChanged(bool v);
+    void pageInfoChanged();
+    void collapsedChanged(bool v);
+    void autostartChanged(bool v);
+    void popupChanged();
+
+public slots:
+    void openPopup(const QString &name) { pushPopup(name); }
+    void closePopup() { pushPopup(QString()); }
+
+private:
+    int m_qmlTool = 1;            // 默认画笔
+    QColor m_currentColor = QColor("#FF3B30");
+    qreal m_brushWidth = 4.0;
+    bool m_canUndo = false;
+    bool m_canRedo = false;
+    bool m_darkMode = true;
+    bool m_slideshow = false;
+    int m_pageCurrent = 0;
+    int m_pageTotal = 0;
+    bool m_collapsed = false;
+    bool m_autostart = false;
+    QString m_popup;              // "" | "color" | "brush" | "menu"
+};

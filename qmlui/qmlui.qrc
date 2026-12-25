@@ -1,0 +1,17 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/qmlui">
+        <file>qml_toolbar.qml</file>
+        <file>WgrTheme.qml</file>
+        <file>WgrGlassPanel.qml</file>
+        <file>WgrIcon.qml</file>
+        <file>WgrToolButton.qml</file>
+        <file>WgrToolbar.qml</file>
+        <file>WgrColorPicker.qml</file>
+        <file>WgrBrushPanel.qml</file>
+        <file>WgrMenu.qml</file>
+        <file>WgrSettings.qml</file>
+        <file>WgrSlider.qml</file>
+        <file>WgrSwitch.qml</file>
+    </qresource>
+</RCC>
