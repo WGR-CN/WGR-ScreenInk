@@ -5,7 +5,7 @@
 #include "Common.h"
 
 class Overlay;
-class Toolbar;
+class ToolbarShell;
 class QMenu;
 class QTimer;
 class QSystemTrayIcon;
@@ -48,7 +48,7 @@ private:
     SlidePoller *m_poller = nullptr;
 
     Overlay *m_overlay = nullptr;
-    Toolbar *m_toolbar = nullptr;
+    ToolbarShell *m_toolbar = nullptr;   // M3：统一工具栏壳（classic=旧 Toolbar / modern=QML）
     QSystemTrayIcon *m_tray = nullptr;
     QMenu *m_trayMenu = nullptr;
     QTimer *m_officeTimer = nullptr;

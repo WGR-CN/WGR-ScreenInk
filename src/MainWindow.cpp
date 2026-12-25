@@ -4,6 +4,7 @@
 #include "EulaDialog.h"
 #include "Overlay.h"
 #include "Toolbar.h"
+#include "ToolbarShell.h"
 
 #include <QApplication>
 #include <QCoreApplication>
@@ -239,9 +240,12 @@ bool MainWindow::start() {
         eulaSettings.setValue("eula/accepted", true);
     }
 
-    // 2) 创建批注层与工具栏
+    // 2) 创建批注层与工具栏（M3：经 ToolbarShell 按 ui/mode 选择 classic/modern，
+    //    默认 classic = 旧 UI，即回退路径；modern 未编译时自动回退 classic）
     m_overlay = new Overlay;
-    m_toolbar = new Toolbar;
+    const QString uiMode = QSettings(settingsPath(), QSettings::IniFormat)
+                               .value("ui/mode", "classic").toString();
+    m_toolbar = ToolbarShell::create(uiMode, this);
 
     QSettings s(settingsPath(), QSettings::IniFormat);
     const QColor color = QColor(s.value("pen/color", "#FF3B30").toString());
@@ -254,37 +258,37 @@ bool MainWindow::start() {
     m_lastDrawTool = (lastTool == static_cast<int>(Tool::Cursor)) ? Tool::Pen
                                                                  : static_cast<Tool>(lastTool);
 
-    // 3) 工具栏 -> 批注层
-    connect(m_toolbar, &Toolbar::toolSelected, this, &MainWindow::onToolSelected);
-    connect(m_toolbar, &Toolbar::colorSelected, this, [this](const QColor &c) {
+    // 3) 工具栏 -> 批注层（信号全部经 ToolbarShell 转发，classic/modern 同一套连接）
+    connect(m_toolbar, &ToolbarShell::toolSelected, this, &MainWindow::onToolSelected);
+    connect(m_toolbar, &ToolbarShell::colorSelected, this, [this](const QColor &c) {
         m_overlay->setColor(c);
         refocusOverlay();
     });
-    connect(m_toolbar, &Toolbar::widthSelected, this, [this](qreal w) {
+    connect(m_toolbar, &ToolbarShell::widthSelected, this, [this](qreal w) {
         m_overlay->setPenWidth(w);
         refocusOverlay();
     });
-    connect(m_toolbar, &Toolbar::undoRequested, this, [this] {
+    connect(m_toolbar, &ToolbarShell::undoRequested, this, [this] {
         m_overlay->undo();
         refocusOverlay();
     });
-    connect(m_toolbar, &Toolbar::redoRequested, this, [this] {
+    connect(m_toolbar, &ToolbarShell::redoRequested, this, [this] {
         m_overlay->redo();
         refocusOverlay();
     });
-    connect(m_toolbar, &Toolbar::clearRequested, this, [this] {
+    connect(m_toolbar, &ToolbarShell::clearRequested, this, [this] {
         m_overlay->clear();
         refocusOverlay();
     });
-    connect(m_toolbar, &Toolbar::quitRequested, this, &MainWindow::onQuit);
-    connect(m_toolbar, &Toolbar::exitSlideshowRequested, this, &MainWindow::exitSlideshow);
+    connect(m_toolbar, &ToolbarShell::quitRequested, this, &MainWindow::onQuit);
+    connect(m_toolbar, &ToolbarShell::exitSlideshowRequested, this, &MainWindow::exitSlideshow);
 
     // 4) 批注层 -> 工具栏
     connect(m_overlay, &Overlay::changed, this, &MainWindow::onStateChanged);
     connect(m_overlay, &Overlay::toolRequested, this, &MainWindow::applyTool);
     connect(m_overlay, &Overlay::toggleRequested, this, &MainWindow::onToggleAnnotation);
     connect(m_overlay, &Overlay::pageFlipRequested, this, &MainWindow::flipSlide);
-    connect(m_toolbar, &Toolbar::pageFlipRequested, this, &MainWindow::flipSlide);
+    connect(m_toolbar, &ToolbarShell::pageFlipRequested, this, &MainWindow::flipSlide);
 
     // 5) 托盘图标
     m_tray = new QSystemTrayIcon(QApplication::windowIcon(), this);
@@ -295,7 +299,7 @@ bool MainWindow::start() {
     QAction *actBar = m_trayMenu->addAction("收起 / 展开工具栏");
     connect(actBar, &QAction::triggered, this, [this] {
         if (!m_toolbar) return;
-        if (m_toolbar->isVisible()) m_toolbar->collapse();
+        if (m_toolbar->isShown()) m_toolbar->collapse();
         else m_toolbar->expand();
     });
     QAction *actAuto = m_trayMenu->addAction("开机自启");
@@ -305,6 +309,15 @@ bool MainWindow::start() {
     actAuto->setChecked(autoOn);
     setAutostart(autoOn);  // 每次启动同步 Run 键，exe 路径变化也能自愈
     connect(actAuto, &QAction::toggled, this, &MainWindow::setAutostart);
+    connect(m_toolbar, &ToolbarShell::autostartToggleRequested, this, [this] {
+        // QML 菜单切换开机自启：读写 settings.ini 并同步 Run 键
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        const bool on = !st.value("ui/autostart", true).toBool();
+        st.setValue("ui/autostart", on);
+        setAutostart(on);
+        m_toolbar->setAutostart(on);
+    });
+    m_toolbar->setAutostart(autoOn);
     m_trayMenu->addSeparator();
     QAction *actEula = m_trayMenu->addAction("查看使用须知");
     connect(actEula, &QAction::triggered, this, [] {

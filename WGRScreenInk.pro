@@ -18,6 +18,7 @@ SOURCES += \
     src/MainWindow.cpp \
     src/Overlay.cpp \
     src/Toolbar.cpp \
+    src/ToolbarShell.cpp \
     src/EulaDialog.cpp
 
 HEADERS += \
@@ -25,6 +26,7 @@ HEADERS += \
     src/MainWindow.h \
     src/Overlay.h \
     src/Toolbar.h \
+    src/ToolbarShell.h \
     src/EulaDialog.h
 
 win32: LIBS += -luser32 -lole32 -loleaut32 -luuid
@@ -44,3 +46,19 @@ upgrade {
     MOC_DIR     = $$PWD/build/moc-upgrade
     RCC_DIR     = $$PWD/build/rcc-upgrade
 }
+
+# M3 QML 现代工具栏（CONFIG+=m3）：独立构建目录 + 独立输出 bin-m3，
+# 定义 WGR_QML_UI 后 ToolbarShell::create("modern") 可用；不带 m3 构建时
+# modern 请求自动回退 classic，classic 路径与原生产完全一致。
+m3 {
+    QT        += quick quickwidgets
+    DEFINES   += WGR_QML_UI
+    DESTDIR     = $$PWD/bin-m3
+    OBJECTS_DIR = $$PWD/build/obj-m3
+    MOC_DIR     = $$PWD/build/moc-m3
+    RCC_DIR     = $$PWD/build/rcc-m3
+    SOURCES   += src/QmlToolbar.cpp src/WgrBridge.cpp
+    HEADERS   += src/QmlToolbar.h src/WgrBridge.h
+    RESOURCES += qmlui/qmlui.qrc
+}
+
