@@ -16,8 +16,9 @@ Item {
     readonly property int pillH: 76
     readonly property int popupH: popup === "color" ? 168
                                  : popup === "brush" ? 196
-                                 : 262
-    width: collapsed ? 96 : 640
+                                 : popup === "settings" ? 432
+                                 : 270
+    width: collapsed ? 96 : (popup === "settings" ? 656 : 640)
     height: collapsed ? 16 : (popup === "" ? pillH : pillH + popupH)
 
     function closeAll() { bridge.closePopup() }
@@ -61,12 +62,24 @@ Item {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
         visible: root.popup === "menu" && !root.collapsed
         onItemClicked: (action) => {
-            root.closeAll()
-            if (action === "退出 WGR") bridge.quitRequested()
-            else if (action === "退出放映") bridge.exitShowRequested()
+            if (action === "退出 WGR") { root.closeAll(); bridge.quitRequested() }
+            else if (action === "退出放映") { root.closeAll(); bridge.exitShowRequested() }
             else if (action === "开机自启") bridge.autostartToggleRequested()
             else if (action === "切换主题") WgrTheme.toggleTheme()
+            else if (action === "设置") bridge.openPopup("settings")
+            else root.closeAll()
         }
+    }
+
+    // ---- 设置中心弹层（菜单"设置"进入，4 页卡片） ----
+    WgrSettings {
+        id: settingsPopup
+        z: 20
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
+        visible: root.popup === "settings" && !root.collapsed
+        backdropSource: null           // 与工具栏一致：生产无 QML 内部背景源，玻璃自动降级
+        versionText: bridge.appVersion
+        buildLabel: "Production"
     }
 
     // ---- 放映页码翻页 chip（pill 上方居中，仅放映模式显示） ----

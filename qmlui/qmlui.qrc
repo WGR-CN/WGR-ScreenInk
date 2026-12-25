@@ -10,6 +10,7 @@
         <file>WgrColorPicker.qml</file>
         <file>WgrBrushPanel.qml</file>
         <file>WgrMenu.qml</file>
+        <file>WgrSettings.qml</file>
         <file>WgrSlider.qml</file>
         <file>WgrSwitch.qml</file>
     </qresource>

@@ -6,9 +6,9 @@ WgrGlassPanel {
 
     signal itemClicked(string action)
 
-    // 生产功能菜单：放映模式显示"退出放映"，普通模式显示开机自启/切换主题/退出。
+    // 生产功能菜单：放映模式显示"退出放映"，普通模式显示开机自启/设置/切换主题/退出。
     // 内联对象数组（BrushPanel 已验证的 QML 安全模式），不使用 property var 索引。
-    height: 40 * (bridge.slideshow ? 2 : 3) + WgrTheme.xs * 2 + WgrTheme.md * 2
+    height: 40 * (bridge.slideshow ? 2 : 4) + WgrTheme.xs * 2 + WgrTheme.md * 2
     width: 240
     radius: WgrTheme.rPanel
 
@@ -22,6 +22,7 @@ WgrGlassPanel {
                    ? [ { name: "退出放映", icon: "close", shortcut: "", danger: false, check: false },
                        { name: "退出 WGR", icon: "close", shortcut: "", danger: true,  check: false } ]
                    : [ { name: "开机自启", icon: "check", shortcut: "", danger: false, check: bridge.autostart },
+                       { name: "设置", icon: "menu", shortcut: "", danger: false, check: false },
                        { name: "切换主题", icon: "theme", shortcut: "", danger: false, check: false },
                        { name: "退出 WGR", icon: "close", shortcut: "", danger: true,  check: false } ]
 

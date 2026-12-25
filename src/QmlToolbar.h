@@ -51,12 +51,19 @@ protected:
     bool eventFilter(QObject *watched, QEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;
 
+    // Tool 枚举 <-> QML 语义编号映射（见 .cpp）
+
 private:
     void syncWindowGeometry();              // 依据 QML 根尺寸 + 底缘锚点摆放窗口
     int pillBottomOffset() const;           // pill 视觉底缘在窗口内的偏移
+    void updateHandlesGeometry();           // 两侧收起箭头贴屏幕左右边缘垂直居中
     QQuickWidget *m_view = nullptr;
     WgrBridge *m_bridge = nullptr;
     qreal m_anchorBottom = 0;               // pill 视觉底缘的屏幕 y（place* 更新）
     bool m_collapsed = false;
     bool m_slideshow = false;
+    bool m_lightMode = false;               // 收起箭头配色跟随系统主题（一次读取）
+    class EdgeHandle;
+    EdgeHandle *m_leftHandle = nullptr;
+    EdgeHandle *m_rightHandle = nullptr;
 };

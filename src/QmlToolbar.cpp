@@ -4,12 +4,15 @@
 
 #include <QEvent>
 #include <QGuiApplication>
+#include <QPainter>
+#include <QPropertyAnimation>
 #include <QQuickItem>
 #include <QQmlContext>
 #include <QQuickWidget>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QUrl>
+#include <functional>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -42,6 +45,53 @@ static Tool qmlToTool(int t) {
     return Tool::Pen;
 }
 
+// ---- 收起态贴边箭头：屏幕左右边缘垂直居中，点击后工具栏底部中央淡入 ----
+class QmlToolbar::EdgeHandle : public QWidget {
+public:
+    enum Side { Left, Right };
+    EdgeHandle(Side side, bool lightMode)
+        : QWidget(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
+                            | Qt::NoDropShadowWindowHint),
+          m_side(side), m_lightMode(lightMode) {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFixedSize(20, 72);
+        setCursor(Qt::PointingHandCursor);
+    }
+
+    void setLightMode(bool light) { m_lightMode = light; update(); }
+
+    std::function<void()> onClicked;    // 点击回调（避免 .cpp 内类走 moc）
+
+protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        const QRectF r = rect();
+        // 贴边胶囊底板：朝屏幕边缘一侧为直角，朝内一侧圆角
+        const qreal rad = 9;
+        QColor bg = m_lightMode ? QColor(255, 255, 255, 215) : QColor(28, 30, 34, 215);
+        QColor fg = m_lightMode ? QColor(26, 29, 33, 230) : QColor(240, 242, 245, 235);
+        QPainterPath path;
+        path.addRoundedRect(r, rad, rad);
+        p.fillPath(path, bg);
+        // 向内箭头（三角）
+        const qreal cx = width() / 2.0, cy = height() / 2.0;
+        QPolygonF tri;
+        if (m_side == Left) tri << QPointF(cx + 4, cy - 9) << QPointF(cx - 4, cy) << QPointF(cx + 4, cy + 9);
+        else                tri << QPointF(cx - 4, cy - 9) << QPointF(cx + 4, cy) << QPointF(cx - 4, cy + 9);
+        p.setBrush(fg);
+        p.setPen(Qt::NoPen);
+        p.drawPolygon(tri);
+    }
+
+    void mousePressEvent(QMouseEvent *) override { if (onClicked) onClicked(); }
+
+private:
+    Side m_side;
+    bool m_lightMode;
+};
+
 QmlToolbar::QmlToolbar(QWidget *parent)
     : QWidget(parent, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
                         | Qt::NoDropShadowWindowHint) {
@@ -71,6 +121,33 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::exitShowRequested, this, &QmlToolbar::exitSlideshowRequested);
     connect(m_bridge, &WgrBridge::pageFlipRequested, this, &QmlToolbar::pageFlipRequested);
     connect(m_bridge, &WgrBridge::autostartToggleRequested, this, &QmlToolbar::autostartToggleRequested);
+    // 收起/展开信号：QML pill 的收起按钮与展开请求都经桥转发
+    connect(m_bridge, &WgrBridge::collapseRequested, this, &QmlToolbar::collapse);
+    connect(m_bridge, &WgrBridge::expandRequested, this, &QmlToolbar::expand);
+
+    // 系统主题一次读取（收起箭头配色跟随系统深浅）
+#ifdef Q_OS_WIN
+    {
+        HKEY hk;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER,
+            L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            0, KEY_READ, &hk) == ERROR_SUCCESS) {
+            DWORD v = 1, sz = sizeof(v);
+            if (RegQueryValueExW(hk, L"AppsUseLightTheme", nullptr, nullptr,
+                reinterpret_cast<LPBYTE>(&v), &sz) == ERROR_SUCCESS)
+                m_lightMode = v != 0;
+            RegCloseKey(hk);
+        }
+    }
+#endif
+
+    // 两侧收起箭头（独立顶级小窗口，收起态显示，点击展开工具栏）
+    m_leftHandle = new EdgeHandle(EdgeHandle::Left, m_lightMode);
+    m_rightHandle = new EdgeHandle(EdgeHandle::Right, m_lightMode);
+    m_leftHandle->hide();
+    m_rightHandle->hide();
+    m_leftHandle->onClicked = [this] { expand(); };
+    m_rightHandle->onClicked = [this] { expand(); };
 
     // 几何同步：弹层开合 / 收起展开都会改变 QML 根尺寸
     connect(m_bridge, &WgrBridge::popupChanged, this, &QmlToolbar::syncWindowGeometry);
@@ -108,6 +185,7 @@ void QmlToolbar::placeBottomCenter() {
     // 与旧 Toolbar 对齐：pill 视觉底缘距任务栏上沿约 10px
     m_anchorBottom = a.bottom() + 1 - 10;
     syncWindowGeometry();
+    if (m_collapsed) updateHandlesGeometry();
 }
 
 void QmlToolbar::placeBottomEdge() {
@@ -116,11 +194,19 @@ void QmlToolbar::placeBottomEdge() {
     const QRect g = s->geometry();
     m_anchorBottom = g.bottom() + 1;
     syncWindowGeometry();
+    if (m_collapsed) updateHandlesGeometry();
 }
 
 void QmlToolbar::showAnimated() {
     syncWindowGeometry();
+    // 底部中央淡入（200ms，与设计动效体系一致）
+    setWindowOpacity(0.0);
     show();
+    auto *anim = new QPropertyAnimation(this, "windowOpacity", this);
+    anim->setDuration(200);
+    anim->setStartValue(0.0);
+    anim->setEndValue(1.0);
+    anim->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 void QmlToolbar::setSlideshowMode(bool on) {
@@ -134,21 +220,28 @@ void QmlToolbar::setSlideshowMode(bool on) {
 
 void QmlToolbar::collapse() {
     m_collapsed = true;
-    m_bridge->setCollapsed(true);
-    syncWindowGeometry();
+    m_bridge->setCollapsed(true);       // 强制关闭弹层
+    hide();                             // 工具栏窗口隐藏
+    updateHandlesGeometry();
+    m_leftHandle->show();               // 两侧贴边箭头接管
+    m_rightHandle->show();
 }
 
 void QmlToolbar::expand() {
     m_collapsed = false;
     m_bridge->setCollapsed(false);
-    syncWindowGeometry();
+    m_leftHandle->hide();
+    m_rightHandle->hide();
+    showAnimated();                     // 底部中央淡入
 }
 
 void QmlToolbar::showCollapsed() {
     m_collapsed = true;
     m_bridge->setCollapsed(true);
-    syncWindowGeometry();
-    show();
+    hide();
+    updateHandlesGeometry();
+    m_leftHandle->show();
+    m_rightHandle->show();
 }
 
 void QmlToolbar::setAutostart(bool on) {
@@ -157,10 +250,24 @@ void QmlToolbar::setAutostart(bool on) {
 
 void QmlToolbar::enforceTopmost() {
 #ifdef Q_OS_WIN
-    if (!isVisible()) return;
-    SetWindowPos(reinterpret_cast<HWND>(winId()), HWND_TOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    const auto pin = [](QWidget *w) {
+        if (!w || !w->isVisible()) return;
+        SetWindowPos(reinterpret_cast<HWND>(w->winId()), HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    };
+    pin(this);
+    pin(m_leftHandle);
+    pin(m_rightHandle);
 #endif
+}
+
+void QmlToolbar::updateHandlesGeometry() {
+    QScreen *s = QGuiApplication::primaryScreen();
+    if (!s) return;
+    const QRect g = s->geometry();
+    const int cy = g.center().y() - 36;    // 垂直居中（高 72）
+    m_leftHandle->setGeometry(g.left(), cy, 20, 72);
+    m_rightHandle->setGeometry(g.right() - 19, cy, 20, 72);
 }
 
 int QmlToolbar::pillBottomOffset() const {
