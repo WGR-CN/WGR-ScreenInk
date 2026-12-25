@@ -2,7 +2,17 @@
 build/
 bin/
 settings.ini
-toolchain/
+toolchain/*
 dist/
 *.pro.user
 test/*.exe
+
+# Phase 6: UI prototype sources ARE versioned (inside toolchain/, so whitelist).
+!toolchain/ui-prototype/
+toolchain/ui-prototype/build-proto*/
+toolchain/ui-prototype/bin-prototype/
+toolchain/ui-prototype/build-proto-qw/
+toolchain/ui-prototype/build-proto-qwg/
+toolchain/ui-prototype/shots/
+toolchain/ui-prototype/vendor/
+toolchain/ui-prototype/pytools/

@@ -1,0 +1,18 @@
+<RCC>
+    <qresource prefix="/">
+        <file>qml/main.qml</file>
+        <file>qml/rinui_demo.qml</file>
+        <file>qml/qmldir</file>
+        <file>qml/WgrTheme.qml</file>
+        <file>qml/WgrIcon.qml</file>
+        <file>qml/WgrGlassPanel.qml</file>
+        <file>qml/WgrToolButton.qml</file>
+        <file>qml/WgrSlider.qml</file>
+        <file>qml/WgrSwitch.qml</file>
+        <file>qml/WgrToolbar.qml</file>
+        <file>qml/WgrMenu.qml</file>
+        <file>qml/WgrColorPicker.qml</file>
+        <file>qml/WgrBrushPanel.qml</file>
+        <file>qml/WgrSettings.qml</file>
+    </qresource>
+</RCC>

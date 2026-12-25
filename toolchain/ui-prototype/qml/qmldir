@@ -1,0 +1,13 @@
+module WgrUI
+
+singleton WgrTheme 1.0 WgrTheme.qml
+WgrIcon 1.0 WgrIcon.qml
+WgrGlassPanel 1.0 WgrGlassPanel.qml
+WgrToolButton 1.0 WgrToolButton.qml
+WgrToolbar 1.0 WgrToolbar.qml
+WgrMenu 1.0 WgrMenu.qml
+WgrColorPicker 1.0 WgrColorPicker.qml
+WgrBrushPanel 1.0 WgrBrushPanel.qml
+WgrSettings 1.0 WgrSettings.qml
+WgrSlider 1.0 WgrSlider.qml
+WgrSwitch 1.0 WgrSwitch.qml
