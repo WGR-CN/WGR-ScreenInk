@@ -5,16 +5,29 @@ WgrGlassPanel {
     id: root
 
     property int navIndex: 0
+    // version stamp injected by the host scene (component stays bridge-free)
+    property string versionText: "v1.1-proto"
+    property string buildLabel: "UI Prototype"
     width: 640
     height: 420
     radius: WgrTheme.rPanel
 
     readonly property var navItems: ["通用", "外观", "手势", "关于"]
+    // card titles per nav page (array of string arrays - QML-safe data)
     readonly property var cardTitles: [
-        ["基础行为", "放映联动", "退出方式"],
-        ["主题外观", "玻璃效果", "工具栏位置"],
-        ["触控书写", "多指橡皮", "防误触"],
-        ["版本信息", "开源许可", "检查更新"]
+        ["基础行为", "主题外观"],
+        ["手势输入", "窗口行为"],
+        ["触控书写", "防误触"],
+        ["版本信息", "开源许可"]
+    ]
+    // setting rows per card as "label|description" strings (QML-safe, no object literals)
+    readonly property var cardRows: [
+        ["放映联动|PowerPoint 放映时自动贴边与翻页", "退出方式|仅通过托盘菜单退出程序"],
+        ["深浅主题|跟随系统设置或手动切换", "玻璃效果|GPU 实时背景模糊，低性能设备自动降级"],
+        ["触控书写|优先触控，兼容键鼠与数位板", "多指手势|双指橡皮与手掌屏蔽"],
+        ["窗口置顶|批注层始终位于内容之上", "贴边停靠|工具栏自动贴屏幕下缘"],
+        ["触控书写|优先触控，兼容键鼠与数位板", "防误触|多指识别与手掌屏蔽"],
+        ["检查更新|手动检查 GitHub 最新 Release", "反馈渠道|GitHub Issues"]
     ]
 
     // left navigation rail
@@ -97,23 +110,31 @@ WgrGlassPanel {
                         color: WgrTheme.t.text
                     }
 
-                    // representative rows per card
+                    // setting rows: "label|description" string -> split for display
                     Repeater {
-                        model: 2
+                        model: root.cardRows[root.navIndex * 2 + index]
 
                         Row {
                             width: parent.width
                             spacing: WgrTheme.md
 
-                            Text {
+                            Column {
                                 width: parent.width - 60
-                                text: index === 0
-                                      ? (cardColumn.children.length > 0 ? "启用相关选项" : "")
-                                      : "跟随系统设置"
-                                font { family: WgrTheme.fontFamily; pixelSize: 12 }
-                                color: WgrTheme.t.textDim
                                 anchors.verticalCenter: parent.verticalCenter
-                                elide: Text.ElideRight
+                                spacing: 2
+
+                                Text {
+                                    text: modelData.split("|")[0]
+                                    font { family: WgrTheme.fontFamily; pixelSize: 12 }
+                                    color: WgrTheme.t.text
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: modelData.split("|")[1]
+                                    font { family: WgrTheme.fontFamily; pixelSize: 11 }
+                                    color: WgrTheme.t.textDim
+                                    elide: Text.ElideRight
+                                }
                             }
                             WgrSwitch {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -125,7 +146,7 @@ WgrGlassPanel {
             }
         }
 
-        // version stamp from the C++ bridge (QML <- C++ readout demo)
+        // version stamp injected via versionText / buildLabel properties
         Rectangle {
             width: parent.width
             height: 44
@@ -134,7 +155,7 @@ WgrGlassPanel {
             Text {
                 x: WgrTheme.lg
                 anchors.verticalCenter: parent.verticalCenter
-                text: "WGR-ScreenInk " + bridge.appVersion + "   ·   Phase 6 UI Prototype   ·   commit " + bridge.commitId
+                text: "WGR-ScreenInk " + root.versionText + "   ·   " + root.buildLabel
                 font { family: WgrTheme.fontFamily; pixelSize: 12 }
                 color: WgrTheme.t.accent
             }

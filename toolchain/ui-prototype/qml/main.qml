@@ -78,14 +78,13 @@ Item {
         canUndo: bridge.canUndo
         canRedo: bridge.canRedo
 
-        onToolClicked: (t) => { bridge.tool = t }
-        onUndoClicked: bridge.undo()
-        onRedoClicked: bridge.redo()
-        onClearClicked: bridge.clearInk()
+        onToolRequested: (t) => { bridge.tool = t }
+        onUndoRequested: bridge.undo()
+        onRedoRequested: bridge.redo()
+        onClearRequested: bridge.clearInk()
         onColorRequested: { closeAll(); colorPopup.visible = true; colorPopup.openT = 0 }
         onBrushRequested: { closeAll(); brushPopup.visible = true; brushPopup.openT = 0 }
         onMenuRequested: { closeAll(); menuPopup.visible = true; menuPopup.openT = 0 }
-        onSettingsRequested: { closeAll(); settingsPopup.visible = true; settingsPopup.openT = 0 }
     }
 
     function closeAll() {
@@ -126,11 +125,12 @@ Item {
         id: menuPopup
         z: 20
         x: (parent.width - width) / 2
-        y: parent.height - 320
+        y: parent.height - 360
         visible: false
         backdropSource: demoSlideBody
         onItemClicked: (action) => {
-            if (action === "退出 WGR") Qt.quit()
+            if (action === "设置中心") { closeAll(); settingsPopup.visible = true; settingsPopup.openT = 0 }
+            else if (action === "退出 WGR") Qt.quit()
             menuPopup.visible = false
         }
     }
@@ -142,6 +142,8 @@ Item {
         y: parent.height - 456
         visible: false
         backdropSource: demoSlideBody
+        versionText: bridge.appVersion
+        buildLabel: "Phase 6 UI Prototype · commit " + bridge.commitId
     }
 
     Component.onCompleted: {

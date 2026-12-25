@@ -4,9 +4,16 @@ import QtQuick
 WgrGlassPanel {
     id: root
 
-    property color currentColor: "#FF3B30"
+    property color currentColor: WgrTheme.inkColors[0]
     property real inkOpacity: 1.0
+    // last-used ink colors, most recent first; injectable for persistence
+    property var recentColors: ["#0A84FF", "#30D158", "#BF5AF2"]
     signal colorPicked(color c)
+
+    function noteColorUsed(c) {
+        const next = [String(c)].concat(root.recentColors.filter(x => x !== String(c)))
+        root.recentColors = next.slice(0, 3)
+    }
 
     width: 264
     height: 168
@@ -44,7 +51,12 @@ WgrGlassPanel {
                         Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
                     }
                     HoverHandler { id: pick; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.colorPicked(modelData) }
+                    TapHandler {
+                        onTapped: {
+                            root.noteColorUsed(modelData)
+                            root.colorPicked(modelData)
+                        }
+                    }
                 }
             }
         }
@@ -57,13 +69,15 @@ WgrGlassPanel {
 
         Row { spacing: WgrTheme.sm
             Repeater {
-                model: ["#0A84FF", "#30D158", "#BF5AF2"]
+                model: root.recentColors
 
                 Rectangle {
                     width: 24; height: 24; radius: 12
                     color: modelData
                     opacity: 0.85
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    scale: rec.hovered ? 1.15 : 1.0
+                    Behavior on scale { NumberAnimation { duration: WgrTheme.durHover; easing.type: Easing.OutCubic } }
+                    HoverHandler { id: rec; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.colorPicked(modelData) }
                 }
             }

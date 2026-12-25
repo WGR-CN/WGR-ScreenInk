@@ -6,7 +6,7 @@ WgrGlassPanel {
 
     signal itemClicked(string action)
 
-    height: 40 * 6 + WgrTheme.xs * 2 + WgrTheme.md * 2
+    height: 40 * 7 + WgrTheme.xs * 2 + WgrTheme.md * 2
     width: 240
     radius: WgrTheme.rPanel
 
@@ -15,8 +15,9 @@ WgrGlassPanel {
         ListElement { name: "切换显示器"; icon: "theme"; shortcut: "Ctrl+D"; danger: false }
         ListElement { name: "撤销全部";     icon: "undo";  shortcut: "";      danger: false }
         ListElement { name: "保存批注截图"; icon: "check"; shortcut: "Ctrl+S"; danger: false }
+        ListElement { name: "设置中心";     icon: "settings"; shortcut: ",";  danger: false }
         ListElement { name: "隐藏批注层";   icon: "cursor"; shortcut: "Esc";  danger: false }
-        ListElement { name: "开机自启设置"; icon: "settings"; shortcut: "";   danger: false }
+        ListElement { name: "开机自启设置"; icon: "check"; shortcut: "";      danger: false }
         ListElement { name: "退出 WGR";    icon: "close"; shortcut: "";      danger: true }
     }
 
