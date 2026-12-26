@@ -1,16 +1,25 @@
 // WGR - Writing Glass Realtime（屏幕批注软件）
 // 开发者：WGR | 许可证：GPL-3.0-or-later
 #include <QApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFont>
 #include <QIcon>
 #include <QLibraryInfo>
 #include <QLockFile>
+#include <QMutex>
 #include <QPainter>
 #include <QPixmap>
+#include <QTextStream>
+#include <QTimer>
 #include <QTranslator>
+#include <cstdio>
 
 #include "MainWindow.h"
+#ifdef WGR_QML_UI
+#include "Ui3SelfTest.h"
+#endif
 
 static QIcon makeAppIcon() {
     QPixmap pix(64, 64);
@@ -26,7 +35,63 @@ static QIcon makeAppIcon() {
     return QIcon(pix);
 }
 
+#ifdef WGR_QML_UI
+// UI-3 候选自测日志：写入 <outDir>/candidate_run.log（含 QML/Qt 警告），
+// 仅命令行 --ui3-selftest / --ui3-resume 时安装，不影响正常生产日志行为。
+static QMutex g_ui3LogMutex;
+static QFile *g_ui3LogFile = nullptr;
+static QtMessageHandler g_prevHandler = nullptr;
+
+static void ui3MessageHandler(QtMsgType type, const QMessageLogContext &ctx,
+                              const QString &msg) {
+    const char *tag = "INFO";
+    switch (type) {
+    case QtDebugMsg: tag = "DEBUG"; break;
+    case QtInfoMsg: tag = "INFO"; break;
+    case QtWarningMsg: tag = "WARN"; break;
+    case QtCriticalMsg: tag = "CRITICAL"; break;
+    case QtFatalMsg: tag = "FATAL"; break;
+    }
+    {
+        QMutexLocker locker(&g_ui3LogMutex);
+        if (g_ui3LogFile && g_ui3LogFile->isOpen()) {
+            QTextStream ts(g_ui3LogFile);
+            ts.setEncoding(QStringConverter::Utf8);
+            ts << "[" << tag << "] " << msg << "\n";
+            ts.flush();
+        }
+        std::fprintf(stderr, "[%s] %s\n", tag, qUtf8Printable(msg));
+        std::fflush(stderr);
+    }
+    Q_UNUSED(ctx);
+}
+
+static void installUi3Logging(const QString &outDir) {
+    QDir().mkpath(outDir);
+    if (!g_ui3LogFile) {
+        g_ui3LogFile = new QFile(QDir(outDir).filePath(QStringLiteral("candidate_run.log")));
+        if (g_ui3LogFile->open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+            g_prevHandler = qInstallMessageHandler(ui3MessageHandler);
+        }
+    }
+}
+#endif
+
 int main(int argc, char *argv[]) {
+    // 自定义 UI-3 自测参数在 QApplication 之前扫描，避免 Qt 改写 argv 影响解析
+    QString ui3Mode;
+    QString ui3OutDir;
+    for (int i = 1; i + 1 < argc; ++i) {
+        const QByteArray a(argv[i]);
+        if (a == "--ui3-selftest") {
+            ui3Mode = "selftest";
+            ui3OutDir = QString::fromLocal8Bit(argv[i + 1]);
+        } else if (a == "--ui3-resume") {
+            ui3Mode = "resume";
+            ui3OutDir = QString::fromLocal8Bit(argv[i + 1]);
+        }
+    }
+
     QApplication app(argc, argv);
     QApplication::setFont(QFont("Microsoft YaHei UI", 9));
     QApplication::setApplicationName("WGR");
@@ -36,6 +101,10 @@ int main(int argc, char *argv[]) {
     QApplication::setOrganizationDomain("wgr.local");
     app.setQuitOnLastWindowClosed(false);
     app.setWindowIcon(makeAppIcon());
+
+#ifdef WGR_QML_UI
+    if (!ui3Mode.isEmpty()) installUi3Logging(ui3OutDir);
+#endif
 
     // 中文本地化：加载 Qt 自带简体中文翻译，覆盖 QColorDialog（「…」自定义颜色
     // 对话框）、文本框右键菜单等全部 Qt 标准件文案。随 exe 部署
@@ -57,5 +126,13 @@ int main(int argc, char *argv[]) {
 
     MainWindow w;
     if (!w.start()) return 0;  // 不同意使用须知：直接结束进程
+#ifdef WGR_QML_UI
+    if (!ui3Mode.isEmpty()) {
+        Ui3SelfTest tester(&w, ui3OutDir, ui3Mode == QLatin1String("resume"));
+        QTimer::singleShot(0, &tester, &Ui3SelfTest::start);
+        const int rc = app.exec();
+        return tester.finishAfterExec(rc) ? 0 : 1;
+    }
+#endif
     return app.exec();
 }

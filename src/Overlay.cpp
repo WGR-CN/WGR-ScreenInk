@@ -383,7 +383,7 @@ void Overlay::mousePressEvent(QMouseEvent *e) {
         m_current = Stroke();
         m_current.kind = (m_tool == Tool::Highlighter) ? Stroke::Highlighter : Stroke::Pen;
         m_current.color = m_color;
-        m_current.width = (m_tool == Tool::Highlighter) ? m_hlWidth : m_width;
+        m_current.width = (m_tool == Tool::Highlighter) ? highlighterWidth() : m_width;
         m_current.appendPoint(pos);
         m_redo.clear();
         update(m_current.bounds().toAlignedRect());
@@ -740,7 +740,7 @@ bool Overlay::handleTouch(QTouchEvent *te) {
                 Stroke s;
                 s.kind = (m_tool == Tool::Highlighter) ? Stroke::Highlighter : Stroke::Pen;
                 s.color = m_color;
-                s.width = (m_tool == Tool::Highlighter) ? m_hlWidth : m_width;
+                s.width = (m_tool == Tool::Highlighter) ? highlighterWidth() : m_width;
                 s.appendPoint(pos);
                 m_touchStrokes.insert(id, s);
                 m_redo.clear();

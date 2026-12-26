@@ -6,6 +6,7 @@
 #include "Toolbar.h"
 #include "ToolbarShell.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -13,6 +14,7 @@
 #include <QFile>
 #include <QMenu>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QSystemTrayIcon>
 #include <QTextStream>
 #include <QThread>
@@ -250,10 +252,12 @@ bool MainWindow::start() {
     QSettings s(settingsPath(), QSettings::IniFormat);
     const QColor color = QColor(s.value("pen/color", "#FF3B30").toString());
     const qreal width = s.value("pen/width", 4.0).toDouble();
+    const bool darkTheme = s.value("ui/theme", "dark").toString() != "light";
     m_overlay->setColor(color);
     m_overlay->setPenWidth(width);
     m_toolbar->setColor(color);
     m_toolbar->setWidth(width);
+    m_toolbar->setDarkTheme(darkTheme);
     const int lastTool = s.value("ui/lastTool", static_cast<int>(Tool::Pen)).toInt();
     m_lastDrawTool = (lastTool == static_cast<int>(Tool::Cursor)) ? Tool::Pen
                                                                  : static_cast<Tool>(lastTool);
@@ -284,6 +288,10 @@ bool MainWindow::start() {
     });
     connect(m_toolbar, &ToolbarShell::quitRequested, this, &MainWindow::onQuit);
     connect(m_toolbar, &ToolbarShell::exitSlideshowRequested, this, &MainWindow::exitSlideshow);
+    connect(m_toolbar, &ToolbarShell::themeChanged, this, [this](bool dark) {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("ui/theme", dark ? "dark" : "light");
+    });
 
     // 4) 批注层 -> 工具栏
     connect(m_overlay, &Overlay::changed, this, &MainWindow::onStateChanged);
@@ -312,18 +320,26 @@ bool MainWindow::start() {
     }
     QAction *actAuto = m_trayMenu->addAction("开机自启");
     actAuto->setCheckable(true);
+    m_autostartAction = actAuto;
     const bool autoOn = QSettings(settingsPath(), QSettings::IniFormat)
                             .value("ui/autostart", true).toBool();
     actAuto->setChecked(autoOn);
     setAutostart(autoOn);  // 每次启动同步 Run 键，exe 路径变化也能自愈
-    connect(actAuto, &QAction::toggled, this, &MainWindow::setAutostart);
+    connect(actAuto, &QAction::toggled, this, [this](bool on) {
+        setAutostart(on);
+        if (m_toolbar) m_toolbar->setAutostart(on);
+    });
     connect(m_toolbar, &ToolbarShell::autostartToggleRequested, this, [this] {
-        // QML 菜单切换开机自启：读写 settings.ini 并同步 Run 键
+        // QML 菜单/设置中心切换开机自启：读写 settings.ini 并同步 Run 键，
+        // 同时回写托盘菜单勾选状态，避免两个入口状态分叉。
         QSettings st(settingsPath(), QSettings::IniFormat);
         const bool on = !st.value("ui/autostart", true).toBool();
-        st.setValue("ui/autostart", on);
         setAutostart(on);
         m_toolbar->setAutostart(on);
+        if (m_autostartAction) {
+            QSignalBlocker blocker(m_autostartAction);
+            m_autostartAction->setChecked(on);
+        }
     });
     m_toolbar->setAutostart(autoOn);
     m_trayMenu->addSeparator();
@@ -501,22 +517,28 @@ void MainWindow::onSlideInfo(int cur, int total, bool fake) {
 
 void MainWindow::exitSlideshow() {
 #ifdef Q_OS_WIN
-    // 真机 PowerPoint 不处理 PostMessage 投递的 Esc（实测没退出去）：改用真实按键注入。
-    // 同 flipSlide：批注层持有焦点时 Esc 会落进批注层，注入前先把前台交还放映窗口
-    forceForeground(reinterpret_cast<HWND>(findSlideshowWindow()));
-    keybd_event(VK_ESCAPE, 0, 0, 0);
-    keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
-    debugLogMain("exitSlideshow: sent ESC");
-    // 兜底：600/1400ms 后若放映窗口仍在则补发真实 Esc（防抖期间模式不会来回横跳）
-    for (int i = 1; i <= 2; ++i) {
-        QTimer::singleShot(i == 1 ? 600 : 1400, this, [this] {
-            if (m_slideshow) return;                 // 已重新进入放映模式则不再补发
-            if (findSlideshowWindow() == 0) return;  // 放映窗口已关闭
-            forceForeground(reinterpret_cast<HWND>(findSlideshowWindow()));
-            keybd_event(VK_ESCAPE, 0, 0, 0);
-            keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
-            debugLogMain("exitSlideshow: retry ESC");
-        });
+    if (m_ui3BlockOsInput) {
+        ++m_ui3ExitCount;
+        debugLogMain("exitSlideshow: UI3 selftest suppressed OS ESC injection");
+    } else {
+        // 真机 PowerPoint 不处理 PostMessage 投递的 Esc（实测没退出去）：改用真实按键注入。
+        // 同 flipSlide：批注层持有焦点时 Esc 会落进批注层，注入前先把前台交还放映窗口
+        forceForeground(reinterpret_cast<HWND>(findSlideshowWindow()));
+        keybd_event(VK_ESCAPE, 0, 0, 0);
+        keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
+        debugLogMain("exitSlideshow: sent ESC");
+        // 兜底：600/1400ms 后若放映窗口仍在则补发真实 Esc（防抖期间模式不会来回横跳）
+        for (int i = 1; i <= 2; ++i) {
+            QTimer::singleShot(i == 1 ? 600 : 1400, this, [this] {
+                if (m_ui3BlockOsInput) return;
+                if (m_slideshow) return;                 // 已重新进入放映模式则不再补发
+                if (findSlideshowWindow() == 0) return;  // 放映窗口已关闭
+                forceForeground(reinterpret_cast<HWND>(findSlideshowWindow()));
+                keybd_event(VK_ESCAPE, 0, 0, 0);
+                keybd_event(VK_ESCAPE, 0, KEYEVENTF_KEYUP, 0);
+                debugLogMain("exitSlideshow: retry ESC");
+            });
+        }
     }
 #endif
     m_showHwnd = 0;
@@ -531,6 +553,12 @@ void MainWindow::exitSlideshow() {
 
 void MainWindow::flipSlide(int delta) {
 #ifdef Q_OS_WIN
+    if (m_ui3BlockOsInput) {
+        m_ui3LastFlip = delta;
+        ++m_ui3FlipCount;
+        debugLogMain(QString("flipSlide(%1): UI3 selftest suppressed OS key injection").arg(delta));
+        return;
+    }
     // 真机 PowerPoint 不处理 PostMessage 投递的按键（模拟器收、真机直接丢弃）：
     // 改用全局真实按键注入。注入前必须把焦点交还放映窗口——画笔落在批注层后
     // 批注层是前台窗口，不交还的话按键会落进批注层，翻页条就"点了没反应"

@@ -33,6 +33,7 @@ public:
     void expand();
     void showCollapsed();                   // 启动即贴边收起
     void setAutostart(bool on);             // 宿主推送当前自启状态
+    void setDarkTheme(bool dark);           // 宿主推送当前深浅主题
     void openSettings();                    // 托盘菜单打开设置中心（收起/隐藏则先展开）
     bool isCollapsed() const { return m_collapsed; }
     bool isShown() const { return isVisible(); }
@@ -49,6 +50,7 @@ signals:
     void exitSlideshowRequested();
     void pageFlipRequested(int delta);
     void autostartToggleRequested();        // QML 菜单切换开机自启（宿主回写 setAutostart）
+    void themeChanged(bool dark);           // QML 内切换深浅主题（宿主即时写入 settings）
 
 protected:
     bool eventFilter(QObject *watched, QEvent *e) override;

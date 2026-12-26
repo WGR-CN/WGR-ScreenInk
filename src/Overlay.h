@@ -130,8 +130,10 @@ private:
     Tool m_tool = Tool::Cursor;
     QColor m_color = QColor("#FF3B30");
     qreal m_width = 4.0;
-    qreal m_hlWidth = 24.0;
     qreal m_eraserRadius = 14.0;
+
+    // 荧光笔实际笔宽与笔刷面板预览保持同一公式（随线宽滑块变化）
+    qreal highlighterWidth() const { return qBound(14.0, m_width * 1.6, 60.0); }
 
     QList<Stroke> m_strokes;
     QList<Stroke> m_fading;      // 清屏时正在淡出的旧墨迹
@@ -162,4 +164,5 @@ private:
 
     friend class TestOverlayTouch;  // 单元测试访问缓存内部（仅测试工程编译）
     friend class BenchP4;           // 性能 bench 访问位图缓存内部（仅 bench 工程编译）
+    friend class Ui3SelfTest;       // UI-3 候选自测读取笔迹内部状态（仅候选自测路径编译）
 };

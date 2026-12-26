@@ -27,6 +27,21 @@ Item {
 
     function closeAll() { bridge.closePopup() }
 
+    // ---- 主题双向同步：WgrTheme.dark 为 QML 视觉唯一来源，bridge.darkMode 为宿主持久化通道 ----
+    Component.onCompleted: WgrTheme.dark = bridge.darkMode
+    Connections {
+        target: bridge
+        function onDarkModeChanged() {
+            if (WgrTheme.dark !== bridge.darkMode) WgrTheme.dark = bridge.darkMode
+        }
+    }
+    Connections {
+        target: WgrTheme
+        function onDarkChanged() {
+            if (bridge.darkMode !== WgrTheme.dark) bridge.darkMode = WgrTheme.dark
+        }
+    }
+
     // ---- 收起态：贴边细条（点击任意处展开） ----
     Rectangle {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
@@ -62,7 +77,7 @@ Item {
         brushColor: bridge.currentColor
         brushMode: bridge.qmlTool     // 0 pen 1 highlighter 2 arrow(cursor) 3 eraser -> 面板按 0/1/2 高亮
         onModeSelected: (m) => bridge.qmlTool = m === 1 ? 1 : (m === 2 ? 2 : 0)
-        onBrushWidthChanged: bridge.brushWidth = brushWidth
+        onWidthEdited: (w) => bridge.brushWidth = w
     }
 
     WgrMenu {

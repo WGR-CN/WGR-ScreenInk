@@ -183,6 +183,7 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::exitShowRequested, this, &QmlToolbar::exitSlideshowRequested);
     connect(m_bridge, &WgrBridge::pageFlipRequested, this, &QmlToolbar::pageFlipRequested);
     connect(m_bridge, &WgrBridge::autostartToggleRequested, this, &QmlToolbar::autostartToggleRequested);
+    connect(m_bridge, &WgrBridge::darkModeChanged, this, &QmlToolbar::themeChanged);
     // 收起/展开信号：QML pill 的收起按钮与展开请求都经桥转发
     connect(m_bridge, &WgrBridge::collapseRequested, this, &QmlToolbar::collapse);
     connect(m_bridge, &WgrBridge::expandRequested, this, &QmlToolbar::expand);
@@ -331,9 +332,18 @@ void QmlToolbar::setSlideshowMode(bool on) {
     if (m_slideshow == on) return;
     m_slideshow = on;
     m_bridge->setSlideshow(on);
-    if (on) placeBottomEdge();
-    else placeBottomCenter();
-    syncWindowGeometry();
+    if (on) {
+        // 与 classic Toolbar 对齐：收起状态下进入放映自动展开并贴屏幕底缘，
+        // 保证翻页条、批注栏与“退出放映”同时可用。
+        placeBottomEdge();
+        if (m_collapsed || !isVisible()) expand();
+        else syncWindowGeometry();
+    } else {
+        // 与 classic Toolbar 对齐：放映结束后回到任务栏上方并自动贴边收起。
+        placeBottomCenter();
+        if (isVisible() && !m_collapsed) collapse();
+        else syncWindowGeometry();
+    }
 }
 
 void QmlToolbar::collapse() {
@@ -386,6 +396,10 @@ void QmlToolbar::showCollapsed() {
 
 void QmlToolbar::setAutostart(bool on) {
     m_bridge->setAutostart(on);
+}
+
+void QmlToolbar::setDarkTheme(bool dark) {
+    m_bridge->setDarkMode(dark);
 }
 
 void QmlToolbar::openSettings() {

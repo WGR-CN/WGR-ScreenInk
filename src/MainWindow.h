@@ -6,10 +6,12 @@
 
 class Overlay;
 class ToolbarShell;
+class QAction;
 class QMenu;
 class QTimer;
 class QSystemTrayIcon;
 class QWidget;
+class Ui3SelfTest;
 
 // 应用控制器：无可见主窗口，负责启动须知、批注层、工具栏与托盘的联动
 class MainWindow : public QObject {
@@ -51,9 +53,18 @@ private:
     ToolbarShell *m_toolbar = nullptr;   // M3：统一工具栏壳（classic=旧 Toolbar / modern=QML）
     QSystemTrayIcon *m_tray = nullptr;
     QMenu *m_trayMenu = nullptr;
+    QAction *m_autostartAction = nullptr;
     QTimer *m_officeTimer = nullptr;
     Tool m_lastDrawTool = Tool::Pen;
     bool m_slideshow = false;
     quintptr m_showHwnd = 0;    // 当前 PowerPoint 放映窗口句柄
     qint64 m_lastSlideInfoMs = 0; // 最近一次 COM 成功读到页码的时间（放映检测的准绳）
+
+    // UI-3 进程内候选自测：仅在 --ui3-selftest 模式启用，用于拦截隐藏桌面中
+    // 不应实际注入到用户桌面的 OS 按键，并记录翻页/退出请求；正常运行恒为 false。
+    friend class Ui3SelfTest;
+    bool m_ui3BlockOsInput = false;
+    int m_ui3LastFlip = 0;
+    int m_ui3FlipCount = 0;
+    int m_ui3ExitCount = 0;
 };

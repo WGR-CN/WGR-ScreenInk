@@ -85,7 +85,7 @@ public slots:
     void closePopup() { pushPopup(QString()); }
 
 private:
-    int m_qmlTool = 1;            // 默认画笔
+    int m_qmlTool = 2;            // 默认鼠标/箭头模式（QML 语义 0 画笔 / 1 荧光笔 / 2 鼠标 / 3 橡皮）
     QColor m_currentColor = QColor("#FF3B30");
     qreal m_brushWidth = 4.0;
     bool m_canUndo = false;

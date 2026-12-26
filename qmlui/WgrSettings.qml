@@ -17,38 +17,48 @@ WgrGlassPanel {
     readonly property var navItems: ["通用", "外观", "手势", "关于"]
     readonly property var navIcons: ["settings", "theme", "gesture", "info"]
     readonly property var pageTitles: ["常规偏好", "视觉风格", "输入与触控", "关于产品"]
-    readonly property var pageHints: ["启动、放映与退出行为", "主题与玻璃效果", "书写与防误触", "版本与开源许可"]
+    readonly property var pageHints: ["启动、窗口与退出行为", "主题、玻璃与设计规范", "书写与防误触", "版本与开源许可"]
     // card titles per nav page (array of string arrays - QML-safe data)
     readonly property var cardTitles: [
-        ["基础行为", "主题外观"],
-        ["手势输入", "窗口行为"],
+        ["基础行为", "窗口行为"],
+        ["主题外观", "设计规范"],
         ["触控书写", "防误触"],
         ["版本信息", "开源许可"]
     ]
     // setting rows per card as "label|description" strings (QML-safe, no object literals)
+    // 只有 isSwitchable() 返回 true 的行有真实可操作开关，其余行仅作当前行为说明（行尾标注“说明”）。
     readonly property var cardRows: [
-        ["开机自启|登录 Windows 后自动启动 WGR", "放映联动|PowerPoint 放映时自动贴边与翻页", "退出方式|仅通过托盘菜单退出程序"],
-        ["深浅主题|跟随系统设置或手动切换", "玻璃效果|GPU 实时背景模糊，低性能设备自动降级"],
-        ["触控书写|优先触控，兼容键鼠与数位板", "多指手势|双指橡皮与手掌屏蔽"],
-        ["窗口置顶|批注层始终位于内容之上", "贴边停靠|工具栏自动贴屏幕下缘"],
-        ["触控书写|优先触控，兼容键鼠与数位板", "多指手势|双指橡皮与手掌屏蔽"],
-        ["防误触|多指识别与手掌屏蔽", "边缘保护|贴边书写时避免误触"],
-        ["版本信息|WGR-ScreenInk 现代 UI 候选版", "构建类型|独立候选构建，不影响生产 classic"],
-        ["开源许可|GPL-3.0-or-later", "项目仓库|github.com/WGR-CN/WGR-ScreenInk"]
+        [
+            ["开机自启|登录 Windows 后自动启动 WGR", "放映联动|PowerPoint 放映时自动贴边与翻页", "退出方式|可通过主菜单或托盘菜单退出程序"],
+            ["窗口置顶|批注层与工具栏保持置顶", "贴边停靠|工具栏贴屏幕底部，收起后停靠两侧"]
+        ],
+        [
+            ["深浅主题|手动切换深色或浅色界面，并自动保存", "玻璃效果|自包含半透明玻璃材质，未启用系统实时背景模糊"],
+            ["品牌强调色|浅色 #0E9C94，深色 #2DD4C8", "图标描边|统一 1.6 px 线性图标", "圆角体系|8 / 14 / 18 px 与 Pill 胶囊"]
+        ],
+        [
+            ["触控书写|支持触控优先，兼容键鼠与手写笔", "多指手势|支持多指独立书写与多指橡皮擦"],
+            ["防误触|多点触控按触点 ID 独立处理", "边缘保护|屏幕边缘控件与书写区域分离"]
+        ],
+        [
+            ["版本信息|WGR-ScreenInk 现代 UI 候选版", "构建类型|独立候选构建，不影响生产 classic"],
+            ["开源许可|GPL-3.0-or-later", "项目仓库|github.com/WGR-CN/WGR-ScreenInk"]
+        ]
     ]
 
     // 仅对已有真实后端的状态显示开关，其余行保持说明文本
     function isSwitchable(navIdx, cardIdx, rowIdx) {
-        return navIdx === 0 && ((cardIdx === 0 && rowIdx === 0) || (cardIdx === 1 && rowIdx === 0))
+        return (navIdx === 0 && cardIdx === 0 && rowIdx === 0)
+            || (navIdx === 1 && cardIdx === 0 && rowIdx === 0)
     }
     function switchChecked(navIdx, cardIdx, rowIdx) {
         if (navIdx === 0 && cardIdx === 0 && rowIdx === 0) return bridge.autostart
-        if (navIdx === 0 && cardIdx === 1 && rowIdx === 0) return WgrTheme.dark
+        if (navIdx === 1 && cardIdx === 0 && rowIdx === 0) return WgrTheme.dark
         return false
     }
     function toggleRow(navIdx, cardIdx, rowIdx) {
         if (navIdx === 0 && cardIdx === 0 && rowIdx === 0) bridge.autostartToggleRequested()
-        else if (navIdx === 0 && cardIdx === 1 && rowIdx === 0) WgrTheme.toggleTheme()
+        else if (navIdx === 1 && cardIdx === 0 && rowIdx === 0) WgrTheme.toggleTheme()
     }
 
     // ---- left navigation rail ----
@@ -288,7 +298,7 @@ WgrGlassPanel {
 
                     // setting rows: "label|description" string -> split for display
                     Repeater {
-                        model: root.cardRows[root.navIndex * 2 + cardIdx]
+                        model: root.cardRows[root.navIndex][cardIdx]
 
                         Item {
                             readonly property bool switchable:
@@ -314,7 +324,7 @@ WgrGlassPanel {
                             }
 
                             Column {
-                                width: switchable ? parent.width - 56 : parent.width
+                                width: switchable ? parent.width - 56 : parent.width - 34
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
 
@@ -338,6 +348,18 @@ WgrGlassPanel {
                                 visible: switchable
                                 checked: root.switchChecked(root.navIndex, cardIdx, index)
                                 onToggled: root.toggleRow(root.navIndex, cardIdx, index)
+                            }
+
+                            // 非开关行明确标记为只读说明，避免被误认为可操作设置
+                            Text {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: !switchable
+                                text: "说明"
+                                font { family: WgrTheme.fontFamily; pixelSize: 10 }
+                                color: WgrTheme.t.textDim
+                                opacity: 0.75
                             }
 
                             HoverHandler { id: rowHover; cursorShape: switchable ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -379,7 +401,7 @@ WgrGlassPanel {
                 border.color: WgrTheme.t.accentBorder
                 Text {
                     anchors.centerIn: parent
-                    text: "UI-2 候选"
+                    text: "UI-3 候选"
                     font { family: WgrTheme.fontFamily; pixelSize: 10; weight: Font.DemiBold }
                     color: WgrTheme.t.accent
                 }

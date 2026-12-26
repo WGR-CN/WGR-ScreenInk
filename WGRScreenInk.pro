@@ -57,8 +57,9 @@ m3 {
     OBJECTS_DIR = $$PWD/build/obj-m3
     MOC_DIR     = $$PWD/build/moc-m3
     RCC_DIR     = $$PWD/build/rcc-m3
-    SOURCES   += src/QmlToolbar.cpp src/WgrBridge.cpp
-    HEADERS   += src/QmlToolbar.h src/WgrBridge.h
+    SOURCES   += src/QmlToolbar.cpp src/WgrBridge.cpp src/Ui3SelfTest.cpp
+    HEADERS   += src/QmlToolbar.h src/WgrBridge.h src/Ui3SelfTest.h
     RESOURCES += qmlui/qmlui.qrc
+    win32: LIBS += -lpsapi
 }
 

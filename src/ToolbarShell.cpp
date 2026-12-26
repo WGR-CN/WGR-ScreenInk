@@ -124,6 +124,13 @@ void ToolbarShell::setAutostart(bool on) {
     Q_UNUSED(on);   // classic 工具栏无自启开关显示
 }
 
+void ToolbarShell::setDarkTheme(bool dark) {
+#ifdef WGR_QML_UI
+    if (m_implModern) { m_modern->setDarkTheme(dark); return; }
+#endif
+    Q_UNUSED(dark);
+}
+
 void ToolbarShell::openSettings() {
 #ifdef WGR_QML_UI
     if (m_implModern) m_modern->openSettings();
@@ -175,6 +182,7 @@ void ToolbarShell::bindForward(QmlToolbar *t) {
     connect(t, &QmlToolbar::exitSlideshowRequested, this, &ToolbarShell::exitSlideshowRequested);
     connect(t, &QmlToolbar::pageFlipRequested, this, &ToolbarShell::pageFlipRequested);
     connect(t, &QmlToolbar::autostartToggleRequested, this, &ToolbarShell::autostartToggleRequested);
+    connect(t, &QmlToolbar::themeChanged, this, &ToolbarShell::themeChanged);
 #else
     Q_UNUSED(t);
 #endif

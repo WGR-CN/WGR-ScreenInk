@@ -9,6 +9,9 @@ WgrGlassPanel {
     property color brushColor: "#FF3B30"
     property int brushMode: 0     // 0 pen 1 highlighter 2 arrow
     signal modeSelected(int mode)
+    // 用户拖动/点击滑块后的线宽变更：向上转发给 bridge，由 bridge 回流刷新
+    // brushWidth（避免直接给 brushWidth 赋值破坏与 bridge 的属性绑定）
+    signal widthEdited(real width)
 
     width: 300
     height: 196
@@ -150,7 +153,11 @@ WgrGlassPanel {
                 width: 140
                 from: 1; to: 60
                 value: root.brushWidth
-                onValueChanged: root.brushWidth = Math.round(value * 10) / 10
+                onValueChanged: {
+                    const w = Math.round(value * 10) / 10
+                    if (Math.abs(w - root.brushWidth) > 0.001)
+                        root.widthEdited(w)
+                }
                 anchors.verticalCenter: parent.verticalCenter
             }
             Rectangle {
@@ -199,7 +206,7 @@ WgrGlassPanel {
                     ctx.strokeStyle = root.brushColor;
                     ctx.globalAlpha = root.brushMode === 1 ? 0.4 : 1.0;
                     ctx.lineWidth = root.brushMode === 1
-                            ? Math.max(14, root.brushWidth * 1.6) : root.brushWidth;
+                            ? Math.min(60, Math.max(14, root.brushWidth * 1.6)) : root.brushWidth;
                     ctx.lineCap = "round";
                     ctx.lineJoin = "round";
                     ctx.beginPath();

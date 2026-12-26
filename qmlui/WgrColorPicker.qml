@@ -121,8 +121,9 @@ WgrGlassPanel {
                     TapHandler {
                         id: press
                         onTapped: {
-                            root.noteColorUsed(modelData)
-                            root.colorPicked(modelData)
+                            const c = String(modelData)
+                            root.colorPicked(c)
+                            root.noteColorUsed(c)
                         }
                     }
                 }
@@ -165,8 +166,11 @@ WgrGlassPanel {
                         HoverHandler { id: rec; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {
-                                root.noteColorUsed(modelData)
-                                root.colorPicked(modelData)
+                                // 先发出选色信号再重排最近颜色：重排会重建该 Repeater
+                                // 的委托上下文，之后不能再访问上下文中的 root。
+                                const c = String(modelData)
+                                root.colorPicked(c)
+                                root.noteColorUsed(c)
                             }
                         }
                     }
