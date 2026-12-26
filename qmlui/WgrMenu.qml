@@ -1,57 +1,127 @@
 import QtQuick
 
-// WGR main function menu: glass card, 240 wide, production actions only.
+// WGR main function menu (UI-2): 240-wide liquid-glass card with icon tiles,
+// trailing state badges and a distinct destructive action. Production actions only.
+// NOTE: Repeater model stays independent of theme/autostart so delegates are not
+// rebuilt when those states toggle (keeps open-menu clicks stable).
 WgrGlassPanel {
     id: root
 
     signal itemClicked(string action)
 
     // 生产功能菜单：放映模式显示"退出放映"，普通模式显示开机自启/设置/切换主题/退出。
-    // 内联对象数组（BrushPanel 已验证的 QML 安全模式），不使用 property var 索引。
     height: 40 * (bridge.slideshow ? 2 : 4) + WgrTheme.xs * 2 + WgrTheme.md * 2
     width: 240
     radius: WgrTheme.rPanel
 
     Column {
         anchors.fill: parent
-        anchors.margins: WgrTheme.md
-        spacing: WgrTheme.xs
+        anchors.margins: WgrTheme.sm
+        spacing: 2
 
         Repeater {
             model: bridge.slideshow
-                   ? [ { name: "退出放映", icon: "close", shortcut: "", danger: false, check: false },
-                       { name: "退出 WGR", icon: "close", shortcut: "", danger: true,  check: false } ]
-                   : [ { name: "开机自启", icon: "check", shortcut: "", danger: false, check: bridge.autostart },
-                       { name: "设置", icon: "settings", shortcut: "", danger: false, check: false },
-                       { name: "切换主题", icon: "theme", shortcut: "", danger: false, check: false },
-                       { name: "退出 WGR", icon: "close", shortcut: "", danger: true,  check: false } ]
+                   ? [ { name: "退出放映", icon: "cursor", danger: false },
+                       { name: "退出 WGR", icon: "close", danger: true } ]
+                   : [ { name: "开机自启", icon: "check", danger: false },
+                       { name: "设置", icon: "settings", danger: false },
+                       { name: "切换主题", icon: "theme", danger: false },
+                       { name: "退出 WGR", icon: "close", danger: true } ]
 
             Item {
+                id: rowItem
+                readonly property bool checkedState: modelData.name === "开机自启" && bridge.autostart
+                readonly property string badge:
+                    modelData.name === "设置" ? "›"
+                    : (modelData.name === "切换主题" ? (WgrTheme.dark ? "深色" : "浅色")
+                    : (checkedState ? "已开启" : ""))
+                readonly property bool hasPillBadge: checkedState
+
                 width: parent.width
-                height: 40
-                Rectangle {
+                height: 42
+
+                Rectangle {   // hover capsule
                     anchors.fill: parent
                     radius: WgrTheme.rControl
                     color: hover.hovered
-                           ? (modelData.danger ? Qt.rgba(0.9, 0.28, 0.3, 0.12) : WgrTheme.t.hoverLayer)
+                           ? (modelData.danger ? WgrTheme.t.dangerSoft : WgrTheme.t.rowHover)
                            : "transparent"
+                    border.width: hover.hovered ? 1 : 0
+                    border.color: modelData.danger ? WgrTheme.t.dangerBorder : WgrTheme.t.glassRimSide
                     Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
                 }
-                WgrIcon {
-                    id: ic
-                    x: WgrTheme.md
+
+                // leading icon tile
+                Rectangle {
+                    x: 6
                     anchors.verticalCenter: parent.verticalCenter
-                    name: modelData.icon
-                    color: modelData.danger ? WgrTheme.t.danger : WgrTheme.t.textDim
+                    width: 28; height: 28; radius: WgrTheme.rControl
+                    color: modelData.danger
+                           ? WgrTheme.t.dangerSoft
+                           : (rowItem.checkedState ? WgrTheme.t.accentSoft : WgrTheme.t.surfaceInset)
+                    border.width: 1
+                    border.color: modelData.danger
+                                  ? WgrTheme.t.dangerBorder
+                                  : (rowItem.checkedState ? WgrTheme.t.accentBorder : WgrTheme.t.groupBorder)
+                    Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
+                    WgrIcon {
+                        anchors.centerIn: parent
+                        name: modelData.icon
+                        scale: 0.82
+                        color: modelData.danger
+                               ? WgrTheme.t.danger
+                               : (rowItem.checkedState ? WgrTheme.t.accent : WgrTheme.t.textDim)
+                    }
                 }
+
                 Text {
-                    x: 48
+                    x: 46
                     anchors.verticalCenter: parent.verticalCenter
-                    text: modelData.name + (modelData.check ? "（已开启）" : "")
-                    font.family: WgrTheme.fontFamily
-                    font.pixelSize: 14
+                    text: modelData.name
+                    font {
+                        family: WgrTheme.fontFamily
+                        pixelSize: 14
+                        weight: (rowItem.checkedState || modelData.danger) ? Font.DemiBold : Font.Normal
+                    }
                     color: modelData.danger ? WgrTheme.t.danger : WgrTheme.t.text
                 }
+
+                // trailing state badge / chevron
+                Rectangle {
+                    visible: rowItem.hasPillBadge
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 48; height: 22; radius: WgrTheme.rPill
+                    color: WgrTheme.t.accentSoft
+                    border.width: 1
+                    border.color: WgrTheme.t.accentBorder
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: 3
+                        Rectangle { width: 5; height: 5; radius: 2.5; color: WgrTheme.t.accent; anchors.verticalCenter: parent.verticalCenter }
+                        Text {
+                            text: "已开启"
+                            font { family: WgrTheme.fontFamily; pixelSize: 10; weight: Font.DemiBold }
+                            color: WgrTheme.t.accent
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+                }
+                Text {
+                    visible: !rowItem.hasPillBadge && rowItem.badge !== ""
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: rowItem.badge
+                    font {
+                        family: WgrTheme.fontFamily
+                        pixelSize: rowItem.badge === "›" ? 18 : 11
+                        weight: Font.Normal
+                    }
+                    color: WgrTheme.t.textFaint
+                }
+
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.itemClicked(modelData.name) }
             }

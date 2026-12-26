@@ -1,6 +1,8 @@
 import QtQuick
 
-// WGR color picker: ink palette dots + recent row + opacity slider (highlighter).
+// WGR color picker (UI-2): glass ink swatches, selection ring + check,
+// recent row and current-ink footer. Panel width 280 keeps six 36px swatches
+// on the 8px grid without overflowing (old 264px panel clipped the last one).
 WgrGlassPanel {
     id: root
 
@@ -15,44 +17,108 @@ WgrGlassPanel {
         const next = [String(c)].concat(root.recentColors.filter(x => x !== String(c)))
         root.recentColors = next.slice(0, 3)
     }
+    function hexName() {
+        return String(root.currentColor).toUpperCase()
+    }
 
-    width: 264
-    height: 168
+    width: 280
+    height: root.showOpacity ? 200 : 168
     radius: WgrTheme.rPanel
 
     Column {
         anchors.fill: parent
         anchors.margins: WgrTheme.md
-        spacing: WgrTheme.sm
+        spacing: 10
 
-        Text {
-            text: "批注颜色"
-            font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
-            color: WgrTheme.t.textDim
+        Row {
+            width: parent.width
+            height: 18
+            spacing: WgrTheme.sm
+
+            Rectangle {   // brand accent tick
+                width: 3; height: 12; radius: 1.5
+                color: WgrTheme.t.accent
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: titleText
+                text: "批注颜色"
+                font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
+                color: WgrTheme.t.textDim
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Item {
+                width: Math.max(0, parent.width - 3 - titleText.implicitWidth
+                                   - countText.implicitWidth - WgrTheme.sm * 3)
+                height: 1
+            }
+            Text {
+                id: countText
+                text: "6 色"
+                font { family: WgrTheme.fontFamily; pixelSize: 10 }
+                color: WgrTheme.t.textFaint
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
 
-        Row { spacing: WgrTheme.sm
+        Row {
+            spacing: WgrTheme.sm
             Repeater {
                 model: WgrTheme.inkColors
 
                 Rectangle {
+                    id: swatch
+                    readonly property bool selected: String(root.currentColor).toLowerCase()
+                                                   === String(modelData).toLowerCase()
                     width: 36; height: 36; radius: 18
                     color: modelData
-                    scale: pick.hovered ? 1.12 : 1.0
-                    Behavior on scale { NumberAnimation { duration: WgrTheme.durHover; easing.type: Easing.OutCubic } }
+                    border.width: 1
+                    border.color: selected ? WgrTheme.t.accent : Qt.rgba(1, 1, 1, WgrTheme.dark ? 0.22 : 0.55)
+                    scale: press.pressed ? 0.93 : (pick.hovered ? 1.10 : (selected ? 1.03 : 1.0))
+                    Behavior on scale {
+                        NumberAnimation {
+                            duration: press.pressed ? WgrTheme.durPress : WgrTheme.durHover
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    Behavior on border.color { ColorAnimation { duration: WgrTheme.durHover } }
 
-                    Rectangle {   // selection ring
+                    // ink-drop top gloss
+                    Rectangle {
                         anchors.fill: parent
                         radius: 18
-                        color: "transparent"
-                        border.color: WgrTheme.t.text
-                        border.width: root.currentColor === modelData ? 2 : 0
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, WgrTheme.dark ? 0.30 : 0.42) }
+                            GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0.0) }
+                        }
+                    }
+
+                    // selection ring (outside the 36px swatch, does not touch its geometry)
+                    Rectangle {
+                        anchors.fill: parent
                         anchors.margins: -4
-                        opacity: root.currentColor === modelData ? 1 : 0
+                        radius: WgrTheme.rPill
+                        color: "transparent"
+                        border.color: WgrTheme.t.accent
+                        border.width: 2
+                        opacity: swatch.selected ? 1 : 0
+                        scale: swatch.selected ? 1.0 : 0.92
+                        Behavior on opacity { NumberAnimation { duration: WgrTheme.durIndicator } }
+                        Behavior on scale { NumberAnimation { duration: WgrTheme.durIndicator; easing.type: Easing.OutCubic } }
+                    }
+
+                    WgrIcon {
+                        anchors.centerIn: parent
+                        name: "check"
+                        scale: 0.92
+                        color: (modelData === "#FF9F0A" || modelData === "#30D158") ? "#1A1D21" : "#FFFFFF"
+                        opacity: swatch.selected ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
                     }
+
                     HoverHandler { id: pick; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
+                        id: press
                         onTapped: {
                             root.noteColorUsed(modelData)
                             root.colorPicked(modelData)
@@ -62,32 +128,56 @@ WgrGlassPanel {
             }
         }
 
-        Text {
-            text: "最近使用"
-            font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
-            color: WgrTheme.t.textDim
+        Rectangle {   // hairline divider
+            width: parent.width
+            height: 1
+            color: WgrTheme.t.groupBorder
+            opacity: 0.8
         }
 
-        Row { spacing: WgrTheme.sm
-            Repeater {
-                model: root.recentColors
+        Row {
+            width: parent.width
+            height: 24
+            spacing: WgrTheme.sm
 
-                Rectangle {
-                    width: 24; height: 24; radius: 12
-                    color: modelData
-                    opacity: 0.85
-                    scale: rec.hovered ? 1.15 : 1.0
-                    Behavior on scale { NumberAnimation { duration: WgrTheme.durHover; easing.type: Easing.OutCubic } }
-                    HoverHandler { id: rec; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.colorPicked(modelData) }
+            Text {
+                text: "最近使用"
+                font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
+                color: WgrTheme.t.textDim
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Row {
+                spacing: WgrTheme.sm
+                anchors.verticalCenter: parent.verticalCenter
+                Repeater {
+                    model: root.recentColors
+
+                    Rectangle {
+                        width: 24; height: 24; radius: 12
+                        color: modelData
+                        opacity: rec.hovered ? 1.0 : 0.86
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, WgrTheme.dark ? 0.18 : 0.45)
+                        scale: rec.pressed ? 0.90 : (rec.hovered ? 1.14 : 1.0)
+                        Behavior on scale { NumberAnimation { duration: WgrTheme.durHover; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
+                        HoverHandler { id: rec; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            onTapped: {
+                                root.noteColorUsed(modelData)
+                                root.colorPicked(modelData)
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        Item { width: 1; height: WgrTheme.xs }
-
-        Row { spacing: WgrTheme.md
+        Row {
             visible: root.showOpacity
+            width: parent.width
+            height: 24
+            spacing: WgrTheme.md
             Text {
                 text: "透明度"
                 font { family: WgrTheme.fontFamily; pixelSize: 12 }
@@ -100,6 +190,40 @@ WgrGlassPanel {
                 from: 0.15; to: 1.0
                 value: root.inkOpacity
                 onValueChanged: root.inkOpacity = value
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+
+        // current-ink readout keeps the panel balanced in production (no opacity row)
+        Row {
+            width: parent.width
+            height: 18
+            spacing: WgrTheme.sm
+
+            Rectangle {
+                width: 12; height: 12; radius: 6
+                color: root.currentColor
+                border.width: 1
+                border.color: WgrTheme.t.glassRimSide
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: inkLabel
+                text: "当前墨水"
+                font { family: WgrTheme.fontFamily; pixelSize: 11 }
+                color: WgrTheme.t.textFaint
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Item {
+                width: Math.max(0, parent.width - 12 - inkLabel.implicitWidth
+                                   - hexLabel.implicitWidth - WgrTheme.sm * 3)
+                height: 1
+            }
+            Text {
+                id: hexLabel
+                text: root.hexName()
+                font { family: WgrTheme.monoFamily; pixelSize: 11; weight: Font.DemiBold }
+                color: WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
