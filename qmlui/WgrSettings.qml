@@ -1,6 +1,8 @@
 import QtQuick
 
-// WGR settings center: glass nav rail + grouped cards + switches.
+// WGR settings center (UI-2): glass nav rail + grouped cards + switches.
+// Layout contract: 640x420 panel inside the 656x508 settings window; nav labels
+// and the 39x24 switch contract are relied on by the automated QA harness.
 WgrGlassPanel {
     id: root
 
@@ -13,6 +15,9 @@ WgrGlassPanel {
     radius: WgrTheme.rPanel
 
     readonly property var navItems: ["通用", "外观", "手势", "关于"]
+    readonly property var navIcons: ["settings", "theme", "gesture", "info"]
+    readonly property var pageTitles: ["常规偏好", "视觉风格", "输入与触控", "关于产品"]
+    readonly property var pageHints: ["启动、放映与退出行为", "主题与玻璃效果", "书写与防误触", "版本与开源许可"]
     // card titles per nav page (array of string arrays - QML-safe data)
     readonly property var cardTitles: [
         ["基础行为", "主题外观"],
@@ -46,19 +51,80 @@ WgrGlassPanel {
         else if (navIdx === 0 && cardIdx === 1 && rowIdx === 0) WgrTheme.toggleTheme()
     }
 
-    // left navigation rail
+    // ---- left navigation rail ----
     Rectangle {
         id: rail
-        x: WgrTheme.md
-        y: WgrTheme.md
-        width: 172
-        height: parent.height - WgrTheme.md * 2
-        radius: WgrTheme.rControl
-        color: WgrTheme.dark ? Qt.rgba(1, 1, 1, 0.045) : Qt.rgba(0, 0, 0, 0.035)
+        x: WgrTheme.lg
+        y: WgrTheme.lg
+        width: 164
+        height: parent.height - WgrTheme.lg * 2
+        radius: WgrTheme.rPanel
+        color: WgrTheme.t.surfaceInset
+        border.width: 1
+        border.color: WgrTheme.t.glassOutline
 
+        // soft top sheen
+        Rectangle {
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
+            height: 64
+            radius: parent.radius - 1
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: WgrTheme.t.glassSheenTop }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+            opacity: WgrTheme.dark ? 0.35 : 0.55
+        }
+
+        // brand mark
+        Row {
+            x: WgrTheme.md
+            y: WgrTheme.md
+            spacing: WgrTheme.sm
+
+            Rectangle {
+                width: 28; height: 28; radius: WgrTheme.rControl
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: WgrTheme.t.accent }
+                    GradientStop { position: 1.0; color: WgrTheme.dark ? "#1AAFA5" : "#0B8079" }
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: "W"
+                    font { family: WgrTheme.fontFamily; pixelSize: 14; weight: Font.Bold }
+                    color: WgrTheme.t.accentText
+                }
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 1
+                Text {
+                    text: "WGR"
+                    font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
+                    color: WgrTheme.t.text
+                }
+                Text {
+                    text: "设置中心"
+                    font { family: WgrTheme.fontFamily; pixelSize: 10 }
+                    color: WgrTheme.t.textDim
+                }
+            }
+        }
+
+        Rectangle {
+            x: WgrTheme.md
+            y: 56
+            width: parent.width - WgrTheme.md * 2
+            height: 1
+            color: WgrTheme.t.stroke
+            opacity: 0.55
+        }
+
+        // nav entries
         Column {
-            anchors { fill: parent; margins: WgrTheme.sm }
-            spacing: 2
+            x: WgrTheme.sm
+            y: 68
+            width: parent.width - WgrTheme.sm * 2
+            spacing: WgrTheme.xs
 
             Repeater {
                 model: root.navItems
@@ -66,42 +132,117 @@ WgrGlassPanel {
                 Item {
                     width: parent.width
                     height: 40
+
                     Rectangle {
                         anchors.fill: parent
                         radius: WgrTheme.rControl
                         color: root.navIndex === index ? WgrTheme.t.accentSoft
-                                                       : (hover.hovered ? WgrTheme.t.hoverLayer : "transparent")
+                                                       : (hover.hovered ? WgrTheme.t.rowHover : "transparent")
+                        border.width: root.navIndex === index ? 1 : 0
+                        border.color: WgrTheme.t.accentBorder
                         Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
                     }
-                    Rectangle {   // active dot
+
+                    Rectangle {   // active indicator bar
                         x: 0
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 3; height: 16; radius: 1.5
+                        width: 3; height: 18; radius: 1.5
                         color: WgrTheme.t.accent
                         opacity: root.navIndex === index ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
                     }
-                    Text {
+
+                    WgrIcon {
                         x: WgrTheme.md
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 20; height: 20
+                        name: root.navIcons[index]
+                        color: root.navIndex === index ? WgrTheme.t.accent : WgrTheme.t.textDim
+                    }
+
+                    Text {
+                        x: 44
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData
                         font { family: WgrTheme.fontFamily; pixelSize: 13
                                weight: root.navIndex === index ? Font.DemiBold : Font.Normal }
                         color: root.navIndex === index ? WgrTheme.t.accent : WgrTheme.t.text
                     }
+
+                    Rectangle {   // trailing pip when active
+                        x: parent.width - width - 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 5; height: 5; radius: 2.5
+                        color: WgrTheme.t.accent
+                        opacity: root.navIndex === index ? 1 : 0
+                    }
+
                     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.navIndex = index }
                 }
             }
         }
+
+        // rail footer: live theme chip
+        Rectangle {
+            x: WgrTheme.sm
+            y: parent.height - height - WgrTheme.sm
+            width: parent.width - WgrTheme.sm * 2
+            height: 34
+            radius: WgrTheme.rControl
+            color: WgrTheme.t.groupFill
+            border.width: 1
+            border.color: WgrTheme.t.groupBorder
+
+            Rectangle {
+                x: WgrTheme.md
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6; height: 6; radius: 3
+                color: WgrTheme.t.accent
+            }
+            Text {
+                x: 26
+                anchors.verticalCenter: parent.verticalCenter
+                text: WgrTheme.dark ? "深色主题" : "浅色主题"
+                font { family: WgrTheme.fontFamily; pixelSize: 11 }
+                color: WgrTheme.t.textDim
+            }
+        }
     }
 
-    // right card area
+    // ---- right content area ----
     Column {
-        x: rail.x + rail.width + WgrTheme.md
-        y: WgrTheme.md
-        width: parent.width - x - WgrTheme.md
-        spacing: WgrTheme.md
+        x: rail.x + rail.width + WgrTheme.lg
+        y: WgrTheme.lg
+        width: parent.width - x - WgrTheme.lg
+        spacing: 10
+
+        // page header
+        Row {
+            width: parent.width
+            height: 30
+            spacing: WgrTheme.sm
+
+            Rectangle {
+                width: 3; height: 22; radius: 1.5
+                anchors.verticalCenter: parent.verticalCenter
+                color: WgrTheme.t.accent
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 1
+                Text {
+                    text: root.pageTitles[root.navIndex]
+                    font { family: WgrTheme.fontFamily; pixelSize: 15; weight: Font.DemiBold }
+                    color: WgrTheme.t.text
+                }
+                Text {
+                    text: root.pageHints[root.navIndex]
+                    font { family: WgrTheme.fontFamily; pixelSize: 10 }
+                    color: WgrTheme.t.textDim
+                }
+            }
+        }
 
         Repeater {
             model: root.cardTitles[root.navIndex]
@@ -109,37 +250,73 @@ WgrGlassPanel {
             Rectangle {
                 readonly property int cardIdx: index
                 width: parent.width
-                height: cardColumn.height + WgrTheme.md * 2
-                radius: WgrTheme.rControl
-                color: WgrTheme.t.surface
-                border.color: WgrTheme.t.stroke
+                height: cardContent.height + WgrTheme.xl
+                radius: WgrTheme.rPanel
+                color: WgrTheme.t.surfaceRaised
+                border.width: 1
+                border.color: WgrTheme.t.glassOutline
+
+                Rectangle {   // top rim highlight
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
+                    height: 1
+                    color: WgrTheme.t.glassRimTop
+                    opacity: WgrTheme.dark ? 0.30 : 0.75
+                }
 
                 Column {
-                    id: cardColumn
-                    x: WgrTheme.lg
+                    id: cardContent
+                    x: WgrTheme.md
                     y: WgrTheme.md
-                    width: parent.width - WgrTheme.lg * 2
-                    spacing: WgrTheme.sm
+                    width: parent.width - WgrTheme.md * 2
+                    spacing: 4
 
-                    Text {
-                        text: modelData
-                        font { family: WgrTheme.fontFamily; pixelSize: 13; weight: Font.DemiBold }
-                        color: WgrTheme.t.text
+                    Row {
+                        height: 20
+                        spacing: 6
+                        Rectangle {
+                            width: 3; height: 12; radius: 1.5
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: WgrTheme.t.accent
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData
+                            font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
+                            color: WgrTheme.t.text
+                        }
                     }
 
                     // setting rows: "label|description" string -> split for display
                     Repeater {
                         model: root.cardRows[root.navIndex * 2 + cardIdx]
 
-                        Row {
+                        Item {
+                            readonly property bool switchable:
+                                root.isSwitchable(root.navIndex, cardIdx, index)
                             width: parent.width
-                            spacing: WgrTheme.md
+                            height: 36
+
+                            Rectangle {   // hairline divider between rows
+                                anchors { left: parent.left; right: parent.right; top: parent.top }
+                                height: 1
+                                color: WgrTheme.t.stroke
+                                opacity: 0.42
+                                visible: index > 0
+                            }
+
+                            Rectangle {   // hover feedback for live rows
+                                anchors.fill: parent
+                                anchors.margins: -4
+                                radius: WgrTheme.rControl
+                                color: WgrTheme.t.rowHover
+                                opacity: switchable && rowHover.hovered ? 1 : 0
+                                Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
+                            }
 
                             Column {
-                                width: root.isSwitchable(root.navIndex, cardIdx, index)
-                                       ? parent.width - 60 : parent.width
+                                width: switchable ? parent.width - 56 : parent.width
                                 anchors.verticalCenter: parent.verticalCenter
-                                spacing: 2
+                                spacing: 1
 
                                 Text {
                                     text: modelData.split("|")[0]
@@ -154,12 +331,16 @@ WgrGlassPanel {
                                     elide: Text.ElideRight
                                 }
                             }
+
                             WgrSwitch {
+                                anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: root.isSwitchable(root.navIndex, cardIdx, index)
+                                visible: switchable
                                 checked: root.switchChecked(root.navIndex, cardIdx, index)
                                 onToggled: root.toggleRow(root.navIndex, cardIdx, index)
                             }
+
+                            HoverHandler { id: rowHover; cursorShape: switchable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         }
                     }
                 }
@@ -169,15 +350,39 @@ WgrGlassPanel {
         // version stamp injected via versionText / buildLabel properties
         Rectangle {
             width: parent.width
-            height: 44
+            height: 36
             radius: WgrTheme.rControl
-            color: WgrTheme.t.accentSoft
+            color: WgrTheme.t.groupFill
+            border.width: 1
+            border.color: WgrTheme.t.groupBorder
+
+            Rectangle {
+                x: WgrTheme.md
+                anchors.verticalCenter: parent.verticalCenter
+                width: 6; height: 6; radius: 3
+                color: WgrTheme.t.accent
+            }
             Text {
-                x: WgrTheme.lg
+                x: 26
                 anchors.verticalCenter: parent.verticalCenter
                 text: "WGR-ScreenInk " + root.versionText + "   ·   " + root.buildLabel
-                font { family: WgrTheme.fontFamily; pixelSize: 12 }
-                color: WgrTheme.t.accent
+                font { family: WgrTheme.fontFamily; pixelSize: 11 }
+                color: WgrTheme.t.textDim
+            }
+            Rectangle {
+                anchors.right: parent.right
+                anchors.rightMargin: WgrTheme.md
+                anchors.verticalCenter: parent.verticalCenter
+                width: 58; height: 20; radius: WgrTheme.rPill
+                color: WgrTheme.t.accentSoft
+                border.width: 1
+                border.color: WgrTheme.t.accentBorder
+                Text {
+                    anchors.centerIn: parent
+                    text: "UI-2 候选"
+                    font { family: WgrTheme.fontFamily; pixelSize: 10; weight: Font.DemiBold }
+                    color: WgrTheme.t.accent
+                }
             }
         }
     }
