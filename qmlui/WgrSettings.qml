@@ -10,7 +10,7 @@ WgrGlassPanel {
     // version stamp injected by the host scene (component stays bridge-free)
     property string versionText: "v1.1"
     property string buildLabel: "UI-5"
-    property string buildChip: "UI-5 候选"
+    property string buildChip: "UI-5 发行版"
     // UI-4：真实 GPU 液态玻璃是否已接管（由宿主场景注入；组件保持 bridge-free）
     property bool liveGlass: false
     readonly property string glassEffectDesc: root.liveGlass

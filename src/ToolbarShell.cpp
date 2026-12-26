@@ -159,6 +159,20 @@ void ToolbarShell::setDefaultTool(int tool) {
     Q_UNUSED(tool);
 }
 
+void ToolbarShell::setAutoCheckUpdate(bool enabled) {
+#ifdef WGR_QML_UI
+    if (m_implModern) { m_modern->setAutoCheckUpdate(enabled); return; }
+#endif
+    Q_UNUSED(enabled);
+}
+
+void ToolbarShell::setUpdaterStatus(const QString &status) {
+#ifdef WGR_QML_UI
+    if (m_implModern) { m_modern->setUpdaterStatus(status); return; }
+#endif
+    Q_UNUSED(status);
+}
+
 void ToolbarShell::openSettings() {
 #ifdef WGR_QML_UI
     if (m_implModern) m_modern->openSettings();
@@ -219,6 +233,8 @@ void ToolbarShell::bindForward(QmlToolbar *t) {
     connect(t, &QmlToolbar::settingsWidthRequested, this, &ToolbarShell::settingsWidthRequested);
     connect(t, &QmlToolbar::resetPenDefaultsRequested, this, &ToolbarShell::resetPenDefaultsRequested);
     connect(t, &QmlToolbar::resetSettingsRequested, this, &ToolbarShell::resetSettingsRequested);
+    connect(t, &QmlToolbar::autoCheckUpdateRequested, this, &ToolbarShell::autoCheckUpdateRequested);
+    connect(t, &QmlToolbar::checkUpdateRequested, this, &ToolbarShell::checkUpdateRequested);
 #else
     Q_UNUSED(t);
 #endif

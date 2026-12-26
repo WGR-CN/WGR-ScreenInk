@@ -11,6 +11,8 @@ class QMenu;
 class QTimer;
 class QSystemTrayIcon;
 class QWidget;
+class QNetworkAccessManager;
+class QNetworkReply;
 class Ui3SelfTest;
 class Ui4SelfTest;
 class Settings2SelfTest;
@@ -42,6 +44,9 @@ private:
     void raiseTopmost(QWidget *w);
     void setAutostart(bool on); // 开机自启：HKCU Run 键 + settings.ini 记录
     void applyDefaultSettings(); // Settings-2：恢复可配置默认值（不触碰自启/界面模式/EULA）
+    void checkForUpdates(bool manual); // UI-5 发行版：检查 GitHub Releases 最新发行版
+    void onUpdateReply(QNetworkReply *reply);
+    bool isSelfTestRun() const; // 隔离/自动化自测中跳过自动联网检查
     quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
     void pinZOrder();           // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
     int m_debounceCount = 0;    // 放映状态防抖：连续 2 个检测周期一致才切换模式
@@ -61,6 +66,9 @@ private:
     Tool m_lastDrawTool = Tool::Pen;
     bool m_slideshow = false;
     bool m_slideshowAuto = true;   // Settings-2：ui/slideshowAuto（关闭时不做 PowerPoint 自动联动）
+    bool m_autoCheckUpdate = true; // UI-5 发行版：ui/autoCheckUpdate
+    QNetworkAccessManager *m_updateNet = nullptr;
+    bool m_updateCheckRunning = false;
     quintptr m_showHwnd = 0;    // 当前 PowerPoint 放映窗口句柄
     qint64 m_lastSlideInfoMs = 0; // 最近一次 COM 成功读到页码的时间（放映检测的准绳）
 

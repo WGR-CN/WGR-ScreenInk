@@ -488,8 +488,8 @@ bool Settings2SelfTest::testStartupAndOpen() {
             && findText(QStringLiteral("批注")) && findText(QStringLiteral("手势"))
             && findText(QStringLiteral("快捷键")) && findText(QStringLiteral("关于")),
         QStringLiteral("六个设置导航项全部可见（通用/外观/批注/手势/快捷键/关于）"));
-    rec(findText(QStringLiteral("UI-5 候选")) != nullptr,
-        QStringLiteral("版本条如实标注 UI-5 候选"));
+    rec(findText(QStringLiteral("UI-5 发行版")) != nullptr,
+        QStringLiteral("版本条如实标注 UI-5 发行版"));
 
     // 深色基线六页截图（实际候选进程渲染 + 中性复杂底合成）
     captureTour(QStringLiteral("dark"));
@@ -800,10 +800,40 @@ bool Settings2SelfTest::testAboutResetAndDiagnostics() {
     rec(findText(QStringLiteral("版本信息")) && findText(QStringLiteral("开源许可"))
             && findText(QStringLiteral("维护与诊断")),
         QStringLiteral("关于页包含版本信息/开源许可/维护与诊断"));
-    rec(findSwitches().isEmpty() && countVisibleText(QStringLiteral("说明")) == 4,
-        QStringLiteral("关于页保留 4 个只读“说明”徽标且无虚假开关"),
+    rec(findSwitches().size() == 1 && findByName(QStringLiteral("switchAutoCheckUpdate"))
+            && findText(QStringLiteral("自动检查更新"))
+            && countVisibleText(QStringLiteral("说明")) == 4,
+        QStringLiteral("关于页保留 4 个只读“说明”徽标并新增“自动检查更新”真实开关"),
         QStringLiteral("switches=%1 notes=%2")
             .arg(findSwitches().size()).arg(countVisibleText(QStringLiteral("说明"))));
+    QQuickItem *swUpdate = findByName(QStringLiteral("switchAutoCheckUpdate"));
+    rec(swUpdate && swUpdate->property("checked").toBool() == m_bridge->autoCheckUpdate()
+            && m_bridge->autoCheckUpdate(),
+        QStringLiteral("“自动检查更新”默认开启且开关状态与桥一致"));
+    // 自动检查更新：关闭 -> 写 settings.ini；重新开启 -> 自测模式不联网，状态如实显示
+    const bool updOffClick = clickButton(QStringLiteral("switchAutoCheckUpdate"));
+    pump(220);
+    rec(updOffClick && !m_bridge->autoCheckUpdate()
+            && !settingsBool(QStringLiteral("ui/autoCheckUpdate"), true)
+            && m_bridge->updateStatus() == QStringLiteral("已关闭自动检查"),
+        QStringLiteral("关闭“自动检查更新” → 写 ui/autoCheckUpdate=false 并显示已关闭"),
+        QStringLiteral("bridge=%1 ini=%2 status=%3")
+            .arg(m_bridge->autoCheckUpdate())
+            .arg(settingsBool(QStringLiteral("ui/autoCheckUpdate"), true))
+            .arg(m_bridge->updateStatus()));
+    const bool updOnClick = clickButton(QStringLiteral("switchAutoCheckUpdate"));
+    pump(220);
+    rec(updOnClick && m_bridge->autoCheckUpdate()
+            && settingsBool(QStringLiteral("ui/autoCheckUpdate"), false)
+            && m_bridge->updateStatus() == QStringLiteral("尚未检查"),
+        QStringLiteral("重新开启“自动检查更新” → 写 ui/autoCheckUpdate=true，自测模式不联网"),
+        QStringLiteral("bridge=%1 ini=%2 status=%3")
+            .arg(m_bridge->autoCheckUpdate())
+            .arg(settingsBool(QStringLiteral("ui/autoCheckUpdate"), false))
+            .arg(m_bridge->updateStatus()));
+    // 为验证重置确实复位自动检查更新，先把它关掉
+    clickButton(QStringLiteral("switchAutoCheckUpdate"));
+    pump(180);
     QQuickItem *diagPath = findByName(QStringLiteral("diagSettingsPath"));
     QQuickItem *diagBackend = findByName(QStringLiteral("diagBackend"));
     QQuickItem *diagEngine = findByName(QStringLiteral("diagEngine"));
@@ -830,6 +860,7 @@ bool Settings2SelfTest::testAboutResetAndDiagnostics() {
     pump(200);
     rec(!m_bridge->darkMode() && settingsString(QStringLiteral("ui/theme")) == QLatin1String("light")
             && m_bridge->defaultTool() == 2 && !settingsBool(QStringLiteral("ui/startCollapsed"), true)
+            && !m_bridge->autoCheckUpdate()
             && findByName(QStringLiteral("buttonConfirmReset"))
             && !effVisible(findByName(QStringLiteral("buttonConfirmReset"))),
         QStringLiteral("点击“取消”不修改任何设置且隐藏确认按钮"));
@@ -846,13 +877,16 @@ bool Settings2SelfTest::testAboutResetAndDiagnostics() {
             && m_w->m_slideshowAuto
             && m_bridge->defaultTool() == 1 && settingsValue(QStringLiteral("ui/defaultTool")).toInt() == 1
             && static_cast<int>(m_w->m_lastDrawTool) == 1
-            && settingsValue(QStringLiteral("ui/lastTool")).toInt() == 1,
-        QStringLiteral("确认恢复默认设置 → 主题深色/玻璃自动/启动收起/放映联动/默认工具画笔全部复位"),
-        QStringLiteral("dark=%1 glass=%2 start=%3 slide=%4 tool=%5 last=%6")
+            && settingsValue(QStringLiteral("ui/lastTool")).toInt() == 1
+            && m_bridge->autoCheckUpdate() && settingsBool(QStringLiteral("ui/autoCheckUpdate"), false)
+            && m_bridge->updateStatus() == QStringLiteral("尚未检查"),
+        QStringLiteral("确认恢复默认设置 → 主题深色/玻璃自动/启动收起/放映联动/默认工具画笔/自动检查更新全部复位"),
+        QStringLiteral("dark=%1 glass=%2 start=%3 slide=%4 tool=%5 last=%6 upd=%7")
             .arg(m_bridge->darkMode()).arg(m_bridge->glassMode())
             .arg(m_bridge->startupCollapsed()).arg(m_bridge->slideshowAuto())
             .arg(m_bridge->defaultTool())
-            .arg(settingsValue(QStringLiteral("ui/lastTool")).toInt()));
+            .arg(settingsValue(QStringLiteral("ui/lastTool")).toInt())
+            .arg(m_bridge->autoCheckUpdate()));
     rec(m_overlay->color().name() == QLatin1String("#ff3b30")
             && qAbs(m_overlay->penWidth() - 4.0) < 0.01
             && QColor(m_bridge->currentColor()).name() == QLatin1String("#ff3b30")

@@ -55,14 +55,26 @@ Item {
                 }
                 WgrSettingRow {
                     title: "版本信息"
-                    description: "WGR-ScreenInk 现代 UI 候选版"
+                    description: "WGR-ScreenInk 现代 UI 发行版"
                     badge: "说明"
                 }
                 WgrSettingRow {
                     showDivider: true
                     title: "构建类型"
-                    description: "独立 UI-5 候选构建，不影响生产 classic"
+                    description: "UI-5 发行版构建，启用 modern 界面"
                     badge: "说明"
+                }
+                WgrSettingRow {
+                    objectName: "rowAutoCheckUpdate"
+                    showDivider: true
+                    title: "自动检查更新"
+                    description: bridge.updateStatus.length > 0 ? bridge.updateStatus
+                                                                 : "启动时检查 GitHub 发行版"
+                    control: WgrSwitch {
+                        objectName: "switchAutoCheckUpdate"
+                        checked: bridge.autoCheckUpdate
+                        onToggled: bridge.requestAutoCheckUpdate(!bridge.autoCheckUpdate)
+                    }
                 }
             }
         }

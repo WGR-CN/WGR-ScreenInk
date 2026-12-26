@@ -121,6 +121,18 @@ void WgrBridge::setSettingsPath(const QString &path) {
     emit settingsPathChanged(path);
 }
 
+void WgrBridge::setAutoCheckUpdate(bool v) {
+    if (m_autoCheckUpdate == v) return;
+    m_autoCheckUpdate = v;
+    emit autoCheckUpdateChanged(v);
+}
+
+void WgrBridge::setUpdateStatus(const QString &s) {
+    if (m_updateStatus == s) return;
+    m_updateStatus = s;
+    emit updateStatusChanged(s);
+}
+
 QString WgrBridge::qtVersion() const {
     return QString::fromLatin1(qVersion());
 }

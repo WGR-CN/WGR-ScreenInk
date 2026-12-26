@@ -30,6 +30,9 @@ public:
     void setWidth(qreal w);
     void setUndoRedo(bool undo, bool redo);
     void setPageInfo(int current, int total);
+    // 放映模式屏幕左右两侧的伪玻璃翻页条（供隔离自测核验几何/显隐/点击）
+    QWidget *leftSlidePager() const;
+    QWidget *rightSlidePager() const;
     void placeBottomCenter();               // 任务栏上方居中
     void placeBottomEdge();                 // 屏幕最下沿居中（放映模式）
     void showAnimated();                    // 显示（QML 侧淡入由状态驱动）
@@ -43,6 +46,8 @@ public:
     void setStartupCollapsed(bool collapsed); // Settings-2：启动收起状态（桥镜像）
     void setSlideshowAuto(bool enabled);    // Settings-2：放映自动联动状态（桥镜像）
     void setDefaultTool(int tool);          // Settings-2：默认批注工具（C++ Tool 枚举）
+    void setAutoCheckUpdate(bool enabled);  // UI-5 发行版：关于页自动检查更新
+    void setUpdaterStatus(const QString &status);
     void openSettings();                    // 托盘菜单打开设置中心（收起/隐藏则先展开）
     bool isCollapsed() const { return m_collapsed; }
     bool isShown() const { return isVisible(); }
@@ -84,6 +89,8 @@ signals:
     void settingsWidthRequested(qreal width);
     void resetPenDefaultsRequested();
     void resetSettingsRequested();
+    void autoCheckUpdateRequested(bool enabled);
+    void checkUpdateRequested();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *e) override;
@@ -122,6 +129,9 @@ private:
     class EdgeHandle;
     EdgeHandle *m_leftHandle = nullptr;
     EdgeHandle *m_rightHandle = nullptr;
+    class SlidePager;
+    SlidePager *m_pagerLeft = nullptr;      // 放映时屏幕左缘翻页条（▲/页码/▼）
+    SlidePager *m_pagerRight = nullptr;     // 放映时屏幕右缘翻页条（▲/页码/▼）
 
     // UI-4 玻璃状态
     GlassBackdropWindow *m_glass = nullptr;

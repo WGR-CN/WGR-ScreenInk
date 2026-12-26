@@ -34,6 +34,9 @@ class WgrBridge : public QObject {
     Q_PROPERTY(int defaultTool READ defaultTool NOTIFY defaultToolChanged)
     Q_PROPERTY(QString settingsPath READ settingsPath NOTIFY settingsPathChanged)
     Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
+    // UI-5 发行版：关于页自动检查更新
+    Q_PROPERTY(bool autoCheckUpdate READ autoCheckUpdate NOTIFY autoCheckUpdateChanged)
+    Q_PROPERTY(QString updateStatus READ updateStatus NOTIFY updateStatusChanged)
 
 public:
     explicit WgrBridge(QObject *parent = nullptr);
@@ -79,6 +82,10 @@ public:
     QString settingsPath() const { return m_settingsPath; }
     void setSettingsPath(const QString &path);
     QString qtVersion() const;
+    bool autoCheckUpdate() const { return m_autoCheckUpdate; }
+    void setAutoCheckUpdate(bool v);
+    QString updateStatus() const { return m_updateStatus; }
+    void setUpdateStatus(const QString &s);
 
     // 宿主驱动的整体状态推送（QmlToolbar 各 setter 内部调用，同值短路防回环）
     void pushPopup(const QString &name);
@@ -105,6 +112,8 @@ signals:
     void penWidthRequested(qreal w);
     void resetPenDefaultsRequested();
     void resetSettingsRequested();
+    void autoCheckUpdateRequested(bool enabled);
+    void checkUpdateRequested();
     // ---- 状态变化（宿主与 QML 双向感知） ----
     void qmlToolChanged(int t);
     void currentColorChanged(const QColor &c);
@@ -124,6 +133,8 @@ signals:
     void slideshowAutoChanged(bool v);
     void defaultToolChanged(int tool);
     void settingsPathChanged(const QString &path);
+    void autoCheckUpdateChanged(bool v);
+    void updateStatusChanged(const QString &s);
 
 public slots:
     void openPopup(const QString &name) { pushPopup(name); }
@@ -140,6 +151,8 @@ public slots:
     Q_INVOKABLE void requestPenWidth(qreal w) { emit penWidthRequested(w); }
     Q_INVOKABLE void requestResetPenDefaults() { emit resetPenDefaultsRequested(); }
     Q_INVOKABLE void requestResetSettings() { emit resetSettingsRequested(); }
+    Q_INVOKABLE void requestAutoCheckUpdate(bool enabled) { emit autoCheckUpdateRequested(enabled); }
+    Q_INVOKABLE void requestCheckUpdate() { emit checkUpdateRequested(); }
 
 private:
     int m_qmlTool = 2;            // 默认鼠标/箭头模式（QML 语义 0 画笔 / 1 荧光笔 / 2 鼠标 / 3 橡皮）
@@ -161,4 +174,6 @@ private:
     bool m_slideshowAuto = true;
     int m_defaultTool = 1;       // C++ Tool 枚举：1 画笔 / 2 荧光笔 / 3 橡皮
     QString m_settingsPath;
+    bool m_autoCheckUpdate = true;
+    QString m_updateStatus;
 };

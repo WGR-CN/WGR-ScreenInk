@@ -1082,10 +1082,11 @@ bool Ui3SelfTest::testSettingsCenter() {
     clickQuickItem(findText(QStringLiteral("关于")));
     pump(200);
     rec(findText(QStringLiteral("版本信息")) && findText(QStringLiteral("开源许可"))
-            && findText(QStringLiteral("UI-5 候选")),
-        QStringLiteral("切换“关于”页 → 版本信息/开源许可与 UI-5 候选标识显示"));
-    rec(findSwitches().isEmpty() && countVisibleText(QStringLiteral("说明")) == 4,
-        QStringLiteral("关于页无真实开关，4 行均为只读“说明”"),
+            && findText(QStringLiteral("UI-5 发行版")),
+        QStringLiteral("切换“关于”页 → 版本信息/开源许可与 UI-5 发行版标识显示"));
+    rec(findSwitches().size() == 1 && findText(QStringLiteral("自动检查更新"))
+            && countVisibleText(QStringLiteral("说明")) == 4,
+        QStringLiteral("关于页新增“自动检查更新”真实开关并保留 4 个只读“说明”徽标"),
         QStringLiteral("switches=%1 notes=%2")
             .arg(findSwitches().size()).arg(countVisibleText(QStringLiteral("说明"))));
     capture(QStringLiteral("18_settings_about.png"));
@@ -1211,28 +1212,55 @@ bool Ui3SelfTest::testSlideshow() {
         QStringLiteral("收起态进入放映 → 工具栏自动展开（classic 对齐修复）"),
         QStringLiteral("visible=%1 collapsed=%2")
             .arg(m_qt->isVisible()).arg(m_qt->isCollapsed()));
-    rec(m_qt->width() == 640 && m_qt->height() == 124,
-        QStringLiteral("放映模式窗口尺寸 640x124"),
-        QStringLiteral("%1x%2").arg(m_qt->width()).arg(m_qt->height()));
-    const int edgeBottom = m_qt->y() + m_qt->height() - 10;
-    rec(qAbs(edgeBottom - (sg.bottom() + 1)) <= 1,
-        QStringLiteral("放映模式 pill 贴屏幕最下沿"),
-        QStringLiteral("pillBottom=%1 screenBottom+1=%2").arg(edgeBottom).arg(sg.bottom() + 1));
+    const QRect wg = m_qt->geometry();
+    rec(wg.width() == 640 && wg.height() == 66,
+        QStringLiteral("放映模式窗口尺寸 640x66（裁剪底部透明阴影留白，不再为上方页码 chip 预留空间）"),
+        QStringLiteral("%1x%2").arg(wg.width()).arg(wg.height()));
+    rec(wg.y() + wg.height() == sg.bottom() + 1 && wg.bottom() <= sg.bottom(),
+        QStringLiteral("放映模式 pill 底缘贴屏幕最下沿且整个窗口底边不越出屏幕（GPU 采样矩形合法）"),
+        QStringLiteral("windowBottom=%1 screenBottom+1=%2 pillBottom=%3")
+            .arg(wg.y() + wg.height()).arg(sg.bottom() + 1).arg(wg.y() + wg.height()));
     rec(m_overlay->strokeCount() == 0 && m_overlay->tool() == Tool::Pen,
         QStringLiteral("进入放映重置墨迹且保留当前画笔工具"),
         QStringLiteral("strokes=%1 tool=%2").arg(m_overlay->strokeCount()).arg(toolName(m_overlay->tool())));
 
-    const bool infoOk = waitUntil([this] {
+    QWidget *pagerL = m_qt->leftSlidePager();
+    QWidget *pagerR = m_qt->rightSlidePager();
+    const int pagerY = sg.center().y() - 84;
+    rec(pagerL && pagerR && pagerL->isVisible() && pagerR->isVisible(),
+        QStringLiteral("放映模式在屏幕左右两侧显示伪玻璃翻页条"));
+    rec(pagerL && pagerR && pagerL->size().width() == 54 && pagerL->size().height() == 168
+            && pagerR->size().width() == 54 && pagerR->size().height() == 168
+            && pagerL->x() == sg.left() + 2 && pagerR->x() == sg.right() - 53
+            && qAbs(pagerL->y() - pagerY) <= 1 && qAbs(pagerR->y() - pagerY) <= 1,
+        QStringLiteral("两侧翻页条 54x168 贴屏幕左右边缘垂直居中"),
+        QStringLiteral("L=%1,%2 R=%3,%4 expectY=%5 screen=%6,%7..%8,%9")
+            .arg(pagerL ? pagerL->x() : -1).arg(pagerL ? pagerL->y() : -1)
+            .arg(pagerR ? pagerR->x() : -1).arg(pagerR ? pagerR->y() : -1)
+            .arg(pagerY).arg(sg.left()).arg(sg.top()).arg(sg.right()).arg(sg.bottom()));
+    rec(!findText(QStringLiteral("◀")) && !findText(QStringLiteral("▶")),
+        QStringLiteral("旧版批注栏上方页码翻页 chip 已移除（不重复显示翻页键）"));
+
+    auto pagerTextIs = [this](const QString &t) {
+        QWidget *l = m_qt->leftSlidePager();
+        QWidget *r = m_qt->rightSlidePager();
+        return l && r && l->isVisible() && r->isVisible()
+               && l->property("pageText").toString() == t
+               && r->property("pageText").toString() == t;
+    };
+    const bool infoOk = waitUntil([this, pagerTextIs] {
         return m_bridge->pageCurrent() == 2 && m_bridge->pageTotal() == 5
-               && findText(QStringLiteral("2 / 5")) != nullptr;
+               && pagerTextIs(QStringLiteral("2/5"));
     }, 3000, 80);
     rec(infoOk && m_overlay->m_slideIndex == 2,
-        QStringLiteral("模拟页码 2/5 → QML 页码 chip 与 Overlay 当前页索引同步"),
-        QStringLiteral("page=%1/%2 slideIndex=%3")
-            .arg(m_bridge->pageCurrent()).arg(m_bridge->pageTotal()).arg(m_overlay->m_slideIndex));
-    rec(findText(QStringLiteral("◀")) && findText(QStringLiteral("▶"))
-            && findText(QStringLiteral("退出放映")),
-        QStringLiteral("放映条显示上一页/下一页/退出放映控件"));
+        QStringLiteral("模拟页码 2/5 → 两侧翻页条中间显示 2/5 且 Overlay 当前页索引同步"),
+        QStringLiteral("page=%1/%2 left=%3 right=%4 slideIndex=%5")
+            .arg(m_bridge->pageCurrent()).arg(m_bridge->pageTotal())
+            .arg(pagerL ? pagerL->property("pageText").toString() : QString())
+            .arg(pagerR ? pagerR->property("pageText").toString() : QString())
+            .arg(m_overlay->m_slideIndex));
+    rec(findText(QStringLiteral("退出放映")),
+        QStringLiteral("放映条保留“退出放映”，左右翻页条提供上一页/下一页与页码"));
     capture(QStringLiteral("20_slideshow_page2.png"));
 
     // 按页墨迹桶：第 2 页落笔 → 切到第 3 页清空 → 切回第 2 页恢复
@@ -1249,8 +1277,8 @@ bool Ui3SelfTest::testSlideshow() {
         sf.close();
         wrote3 = true;
     }
-    const bool toPage3 = waitUntil([this] {
-        return m_bridge->pageCurrent() == 3 && findText(QStringLiteral("3 / 5")) != nullptr;
+    const bool toPage3 = waitUntil([this, pagerTextIs] {
+        return m_bridge->pageCurrent() == 3 && pagerTextIs(QStringLiteral("3/5"));
     }, 3000, 80);
     pump(160);
     const int page3Strokes = m_overlay->strokeCount();
@@ -1258,8 +1286,8 @@ bool Ui3SelfTest::testSlideshow() {
         sf.write("2/5\n");
         sf.close();
     }
-    const bool backPage2 = waitUntil([this] {
-        return m_bridge->pageCurrent() == 2 && findText(QStringLiteral("2 / 5")) != nullptr;
+    const bool backPage2 = waitUntil([this, pagerTextIs] {
+        return m_bridge->pageCurrent() == 2 && pagerTextIs(QStringLiteral("2/5"));
     }, 3000, 80);
     pump(160);
     rec(wrote3 && toPage3 && page2Strokes == 1 && page3Strokes == 0
@@ -1270,17 +1298,40 @@ bool Ui3SelfTest::testSlideshow() {
             .arg(m_overlay->m_slideIndex));
     capture(QStringLiteral("21_slideshow_page2_restored.png"));
 
-    // 翻页按钮：验证信号链到 MainWindow::flipSlide；隔离自测屏蔽 OS 按键注入
+    // 翻页按钮：直接向两侧伪玻璃翻页条发送真实鼠标按下/抬起事件，
+    // 验证点击热区 -> QmlToolbar::pageFlipRequested -> MainWindow::flipSlide；
+    // 隔离自测屏蔽 OS 按键注入。
+    auto clickPager = [](QWidget *w, qreal fy) {
+        if (!w) return false;
+        const QPointF local(w->width() / 2.0, w->height() * fy);
+        const QPointF global(w->mapToGlobal(local.toPoint()));
+        QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(w, &press);
+        QCoreApplication::sendEvent(w, &release);
+        return true;
+    };
     const int flipsBefore = m_w->m_ui3FlipCount;
-    clickQuickItem(findText(QStringLiteral("▶")));
+    // 右侧翻页条下 1/3：下一页
+    const bool nextClicked = clickPager(pagerR, 0.84);
     pump(220);
     const bool nextOk = m_w->m_ui3FlipCount == flipsBefore + 1 && m_w->m_ui3LastFlip == 1;
-    clickQuickItem(findText(QStringLiteral("◀")));
+    // 左侧翻页条上 1/3：上一页
+    const bool prevClicked = clickPager(pagerL, 0.16);
     pump(220);
     const bool prevOk = m_w->m_ui3FlipCount == flipsBefore + 2 && m_w->m_ui3LastFlip == -1;
-    rec(nextOk && prevOk,
-        QStringLiteral("点击下一页/上一页 → 请求到达 MainWindow::flipSlide（±1）"),
+    rec(nextClicked && prevClicked && nextOk && prevOk,
+        QStringLiteral("点击右侧下方/左侧上方翻页热区 → 请求到达 MainWindow::flipSlide（+1/-1）"),
         QStringLiteral("flipCount=%1 last=%2").arg(m_w->m_ui3FlipCount).arg(m_w->m_ui3LastFlip));
+    // 中间页数区不响应翻页，避免误触
+    const int flipsMid = m_w->m_ui3FlipCount;
+    clickPager(pagerR, 0.50);
+    pump(160);
+    rec(m_w->m_ui3FlipCount == flipsMid,
+        QStringLiteral("翻页条中间页码区域不触发翻页（避免误触）"),
+        QStringLiteral("flipCount=%1").arg(m_w->m_ui3FlipCount));
     info(QStringLiteral("UI3 selftest suppresses OS keybd_event; real PowerPoint key injection not executed on host desktop"));
 
     // 退出放映（先隐藏模拟窗口，随后点击退出放映）
@@ -1292,10 +1343,12 @@ bool Ui3SelfTest::testSlideshow() {
     waitUntil([this] { return !m_w->m_slideshow; }, 1000, 60);
     pump(650);
     rec(clickedExit && m_w->m_ui3ExitCount == exitsBefore + 1 && !m_w->m_slideshow
-            && !m_bridge->slideshow(),
-        QStringLiteral("点击“退出放映” → MainWindow::exitSlideshow 执行并退出放映状态"),
-        QStringLiteral("exitCount=%1 slideshow=%2")
-            .arg(m_w->m_ui3ExitCount).arg(m_w->m_slideshow));
+            && !m_bridge->slideshow()
+            && pagerL && pagerR && !pagerL->isVisible() && !pagerR->isVisible(),
+        QStringLiteral("点击“退出放映” → MainWindow::exitSlideshow 执行并退出放映状态，两侧翻页条隐藏"),
+        QStringLiteral("exitCount=%1 slideshow=%2 pagerVisible=%3/%4")
+            .arg(m_w->m_ui3ExitCount).arg(m_w->m_slideshow)
+            .arg(pagerL && pagerL->isVisible()).arg(pagerR && pagerR->isVisible()));
 #ifdef Q_OS_WIN
     const bool overlayPassthrough =
         (GetWindowLongPtr(reinterpret_cast<HWND>(m_overlay->winId()), GWL_EXSTYLE)

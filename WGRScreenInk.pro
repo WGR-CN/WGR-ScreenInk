@@ -1,6 +1,6 @@
 # WGR - Writing Glass Realtime（屏幕批注软件）
 # 开发者：WGR | 许可证：GPL-3.0-or-later
-QT       += core gui widgets
+QT       += core gui widgets network
 CONFIG   += c++17
 TEMPLATE  = app
 TARGET    = WGR

@@ -3,7 +3,7 @@ import QtQuick
 // WGR 生产版 QML 工具栏根：容器窗口尺寸随状态变化（QmlToolbar 按 bridge 状态 resize）
 // - 普通态：底部 pill（高 56 + 阴影边距），弹层向上展开时窗口增高
 // - 收起态：窗口缩为底部细条（点击展开）
-// - 放映态：pill 贴容器窗口底缘，最右按钮替换为"退出放映"，上方显示页码翻页 chip
+// - 放映态：pill 贴容器窗口底缘，最右按钮替换为"退出放映"；翻页条由宿主绘制在屏幕左右两侧
 Item {
     id: root
 
@@ -46,16 +46,19 @@ Item {
     }
 
     // 容器窗口目标尺寸（QmlToolbar C++ 端读取并 resize 窗口）
-    // pill 高 56 + 底部阴影边距 14 + 顶部余量 6 = 76；弹层高度另计
+    // pill 高 56 + 底部阴影边距 10 + 顶部余量 10 = 76；弹层高度另计。
+    // 放映模式贴屏幕最下沿时去掉底部 10px 透明阴影留白（窗口缩为 66 高），
+    // 这样 pill 视觉底缘仍贴屏幕底边，同时整个窗口不越出屏幕，GPU 背景采样矩形合法。
     readonly property int pillH: 76
+    readonly property bool edgeDocked: root.slideshow
+    readonly property int bottomGap: root.edgeDocked ? 0 : 10
+    readonly property int baseH: pillH - (root.edgeDocked ? 10 : 0)
     readonly property int popupH: root.shownPopup === "color" ? 180
                                  : root.shownPopup === "brush" ? 208
                                  : root.shownPopup === "settings" ? 432
-                                 : (root.slideshow ? 124 : 204)
+                                 : 204
     width: collapsed ? 96 : (root.shownPopup === "settings" ? 656 : 640)
-    height: collapsed ? 16 : (root.shownPopup === ""
-                              ? (root.slideshow ? 124 : pillH)
-                              : pillH + popupH)
+    height: collapsed ? 16 : (root.shownPopup === "" ? baseH : baseH + popupH)
     // 放映态 pill 更宽，容纳 "退出放映" 按钮而不溢出
     readonly property int toolbarWidth: root.slideshow ? 592 : 544
 
@@ -75,7 +78,7 @@ Item {
         if (!bridge || !bridge.setGlassRegions) return
         var list = []
         if (!root.collapsed) {
-            var panels = [toolbar, pageChip, colorPopup, brushPopup, menuPopup, settingsPopup]
+            var panels = [toolbar, colorPopup, brushPopup, menuPopup, settingsPopup]
             for (var i = 0; i < panels.length; ++i) {
                 var it = panels[i]
                 if (!it || !it.visible || it.width <= 0 || it.height <= 0) continue
@@ -125,7 +128,7 @@ Item {
     WgrColorPicker {
         id: colorPopup
         z: 20
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.baseH + 4 }
         visible: root.shownPopup === "color" && !root.collapsed
         opacity: root.popup === "color" && root.popupOpening ? 1 : 0
         Behavior on opacity {
@@ -143,7 +146,7 @@ Item {
     WgrBrushPanel {
         id: brushPopup
         z: 20
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.baseH + 4 }
         visible: root.shownPopup === "brush" && !root.collapsed
         opacity: root.popup === "brush" && root.popupOpening ? 1 : 0
         Behavior on opacity {
@@ -163,7 +166,7 @@ Item {
     WgrMenu {
         id: menuPopup
         z: 20
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.baseH + 4 }
         visible: root.shownPopup === "menu" && !root.collapsed
         opacity: root.popup === "menu" && root.popupOpening ? 1 : 0
         Behavior on opacity {
@@ -187,7 +190,7 @@ Item {
     WgrSettings {
         id: settingsPopup
         z: 20
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.baseH + 4 }
         visible: root.shownPopup === "settings" && !root.collapsed
         opacity: root.popup === "settings" && root.popupOpening ? 1 : 0
         Behavior on opacity {
@@ -201,75 +204,14 @@ Item {
         liveGlass: bridge.liveBackdrop
         versionText: bridge.appVersion
         buildLabel: "UI-5"
-        buildChip: "UI-5 候选"
-    }
-
-    // ---- 放映页码翻页 chip（pill 上方居中，仅放映模式且无弹层时显示） ----
-    WgrGlassPanel {
-        id: pageChip
-        z: 20
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
-        visible: root.slideshow && root.shownPopup === "" && !root.collapsed
-        width: 204; height: 36; radius: WgrTheme.rBar
-        backdropSource: null
-        liveBackdrop: bridge.liveBackdrop
-        shadowEnabled: true
-
-        Row {
-            anchors.centerIn: parent
-            spacing: WgrTheme.lg
-
-            Text {
-                id: prevPage
-                text: "◀"
-                font { family: WgrTheme.fontFamily; pixelSize: 13 }
-                color: prevHit.containsMouse ? WgrTheme.t.accentInk : WgrTheme.t.textDim
-                anchors.verticalCenter: parent.verticalCenter
-                Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
-                MouseArea {
-                    id: prevHit
-                    anchors.fill: parent; anchors.margins: -8
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: bridge.pageFlipRequested(-1)
-                }
-            }
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: 78; height: 24; radius: WgrTheme.rPill
-                color: WgrTheme.t.surfaceInset
-                border.width: 1
-                border.color: WgrTheme.t.groupBorder
-                Text {
-                    anchors.centerIn: parent
-                    text: bridge.pageTotal > 0 ? (bridge.pageCurrent + " / " + bridge.pageTotal) : "—"
-                    font { family: WgrTheme.monoFamily; pixelSize: 13; weight: Font.DemiBold }
-                    color: WgrTheme.t.text
-                }
-            }
-            Text {
-                id: nextPage
-                text: "▶"
-                font { family: WgrTheme.fontFamily; pixelSize: 13 }
-                color: nextHit.containsMouse ? WgrTheme.t.accentInk : WgrTheme.t.textDim
-                anchors.verticalCenter: parent.verticalCenter
-                Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
-                MouseArea {
-                    id: nextHit
-                    anchors.fill: parent; anchors.margins: -8
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: bridge.pageFlipRequested(1)
-                }
-            }
-        }
+        buildChip: "UI-5 发行版"
     }
 
     // ---- 工具栏 pill（底部居中） ----
     WgrToolbar {
         id: toolbar
         z: 10
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.bottomGap }
         visible: !root.collapsed
         width: root.toolbarWidth
         backdropSource: null            // 生产：无 QML 内部背景源，玻璃面板自动降级
@@ -296,7 +238,6 @@ Item {
         bridge.liveBackdrop,
         root.width, root.height, root.popup, root.collapsed, root.slideshow, root.toolbarWidth,
         toolbar.visible, toolbar.x, toolbar.y, toolbar.width, toolbar.height, toolbar.radius,
-        pageChip.visible, pageChip.x, pageChip.y, pageChip.width, pageChip.height, pageChip.radius,
         colorPopup.visible, colorPopup.x, colorPopup.y, colorPopup.width, colorPopup.height, colorPopup.radius,
         brushPopup.visible, brushPopup.x, brushPopup.y, brushPopup.width, brushPopup.height, brushPopup.radius,
         menuPopup.visible, menuPopup.x, menuPopup.y, menuPopup.width, menuPopup.height, menuPopup.radius,

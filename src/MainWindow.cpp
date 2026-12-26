@@ -12,8 +12,15 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 #include <QMenu>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QSettings>
+#include <QVersionNumber>
 #include <QSignalBlocker>
 #include <QSystemTrayIcon>
 #include <QTextStream>
@@ -230,6 +237,86 @@ QString MainWindow::settingsPath() const {
     return QDir(QCoreApplication::applicationDirPath()).filePath("settings.ini");
 }
 
+static QVersionNumber parseVersionTag(const QString &raw) {
+    QString s = raw.trimmed();
+    if (s.startsWith('v', Qt::CaseInsensitive)) s.remove(0, 1);
+    QList<int> parts;
+    const QStringList segs = s.split('.', Qt::SkipEmptyParts);
+    for (const QString &seg : segs) {
+        int n = 0;
+        int digits = 0;
+        while (digits < seg.size() && seg.at(digits).isDigit()) {
+            n = n * 10 + seg.at(digits).digitValue();
+            ++digits;
+        }
+        if (digits == 0) break;
+        parts.append(n);
+    }
+    return QVersionNumber(parts);
+}
+
+bool MainWindow::isSelfTestRun() const {
+    const QStringList args = QCoreApplication::arguments();
+    for (const QString &a : args) {
+        if (a.startsWith("--ui3-") || a.startsWith("--ui4-")
+            || a.startsWith("--settings2-"))
+            return true;
+    }
+    return false;
+}
+
+void MainWindow::checkForUpdates(bool manual) {
+    Q_UNUSED(manual);
+    if (m_updateCheckRunning) return;
+    if (!m_updateNet) m_updateNet = new QNetworkAccessManager(this);
+    m_updateCheckRunning = true;
+    if (m_toolbar) m_toolbar->setUpdaterStatus(QStringLiteral("正在检查更新…"));
+    QNetworkRequest req(QUrl(QStringLiteral(
+        "https://api.github.com/repos/WGR-CN/WGR-ScreenInk/releases/latest")));
+    req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("WGR-ScreenInk-Updater"));
+    req.setTransferTimeout(8000);
+    QNetworkReply *reply = m_updateNet->get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        onUpdateReply(reply);
+    });
+}
+
+void MainWindow::onUpdateReply(QNetworkReply *reply) {
+    m_updateCheckRunning = false;
+    const int httpStatus =
+        reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QByteArray body = reply->readAll();
+    const QNetworkReply::NetworkError netErr = reply->error();
+    reply->deleteLater();
+    if (!m_toolbar) return;
+    if (!m_autoCheckUpdate) {
+        m_toolbar->setUpdaterStatus(QStringLiteral("已关闭自动检查"));
+        return;
+    }
+    if (netErr != QNetworkReply::NoError || httpStatus < 200 || httpStatus >= 300) {
+        m_toolbar->setUpdaterStatus(QStringLiteral("检查失败，可稍后重试"));
+        return;
+    }
+    QJsonParseError parseErr;
+    const QJsonDocument doc = QJsonDocument::fromJson(body, &parseErr);
+    if (parseErr.error != QJsonParseError::NoError || !doc.isObject()) {
+        m_toolbar->setUpdaterStatus(QStringLiteral("检查失败（响应异常）"));
+        return;
+    }
+    const QString tag = doc.object().value(QStringLiteral("tag_name")).toString().trimmed();
+    if (tag.isEmpty()) {
+        m_toolbar->setUpdaterStatus(QStringLiteral("未找到可用发行版"));
+        return;
+    }
+    const QVersionNumber remote = parseVersionTag(tag);
+    const QVersionNumber current = parseVersionTag(QStringLiteral("v1.1-m3"));
+    if (!remote.isNull() && remote > current)
+        m_toolbar->setUpdaterStatus(QStringLiteral("发现新版本 ") + tag);
+    else
+        m_toolbar->setUpdaterStatus(QStringLiteral("已是最新版本"));
+}
+
 bool MainWindow::start() {
     // 1) 使用前必须弹出使用须知；不同意则退出进程。
     //    同意一次后记录在 exe 同目录 settings.ini（eula/accepted=true），
@@ -276,6 +363,13 @@ bool MainWindow::start() {
     m_toolbar->setStartupCollapsed(startupCollapsed);
     m_toolbar->setSlideshowAuto(m_slideshowAuto);
     m_toolbar->setDefaultTool(defaultToolVal);
+    m_autoCheckUpdate = s.value("ui/autoCheckUpdate", true).toBool();
+    m_toolbar->setAutoCheckUpdate(m_autoCheckUpdate);
+    if (m_autoCheckUpdate)
+        m_toolbar->setUpdaterStatus(isSelfTestRun() ? QStringLiteral("尚未检查")
+                                                   : QStringLiteral("正在检查更新…"));
+    else
+        m_toolbar->setUpdaterStatus(QStringLiteral("已关闭自动检查"));
 
     // 3) 工具栏 -> 批注层（信号全部经 ToolbarShell 转发，classic/modern 同一套连接）
     connect(m_toolbar, &ToolbarShell::toolSelected, this, &MainWindow::onToolSelected);
@@ -365,6 +459,24 @@ bool MainWindow::start() {
         if (m_toolbar) { m_toolbar->setColor(defColor); m_toolbar->setWidth(defWidth); }
     });
     connect(m_toolbar, &ToolbarShell::resetSettingsRequested, this, &MainWindow::applyDefaultSettings);
+    connect(m_toolbar, &ToolbarShell::autoCheckUpdateRequested, this, [this](bool enabled) {
+        m_autoCheckUpdate = enabled;
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("ui/autoCheckUpdate", enabled);
+        if (m_toolbar) m_toolbar->setAutoCheckUpdate(enabled);
+        if (!enabled) {
+            if (m_toolbar) m_toolbar->setUpdaterStatus(QStringLiteral("已关闭自动检查"));
+            return;
+        }
+        if (isSelfTestRun()) {
+            if (m_toolbar) m_toolbar->setUpdaterStatus(QStringLiteral("尚未检查"));
+        } else {
+            checkForUpdates(true);
+        }
+    });
+    connect(m_toolbar, &ToolbarShell::checkUpdateRequested, this, [this] {
+        checkForUpdates(true);
+    });
 
     // 4) 批注层 -> 工具栏
     connect(m_overlay, &Overlay::changed, this, &MainWindow::onStateChanged);
@@ -449,6 +561,12 @@ bool MainWindow::start() {
     if (startupCollapsed) m_toolbar->showCollapsed();
     else m_toolbar->showAnimated();
     m_tray->show();
+    // UI-5 发行版：默认启动后自动检查一次最新发行版（隔离自测不联网）
+    if (m_autoCheckUpdate && !isSelfTestRun()) {
+        QTimer::singleShot(1200, this, [this] {
+            if (m_autoCheckUpdate) checkForUpdates(false);
+        });
+    }
     return true;
 }
 
@@ -465,8 +583,10 @@ void MainWindow::applyDefaultSettings() {
         s.setValue("ui/slideshowAuto", true);
         s.setValue("ui/defaultTool", static_cast<int>(Tool::Pen));
         s.setValue("ui/lastTool", static_cast<int>(Tool::Pen));
+        s.setValue("ui/autoCheckUpdate", true);
     }
     m_lastDrawTool = Tool::Pen;
+    m_autoCheckUpdate = true;
     m_slideshowAuto = true;
     m_debounceCount = 0;
     m_debounceDetect = m_slideshow;
@@ -483,13 +603,22 @@ void MainWindow::applyDefaultSettings() {
         m_toolbar->setSlideshowAuto(true);
         m_toolbar->setDarkTheme(true);
         m_toolbar->setGlassMode(QStringLiteral("auto"));
+        m_toolbar->setAutoCheckUpdate(true);
+        if (isSelfTestRun()) {
+            m_toolbar->setUpdaterStatus(QStringLiteral("尚未检查"));
+        } else {
+            m_toolbar->setUpdaterStatus(QStringLiteral("正在检查更新…"));
+            QTimer::singleShot(0, this, [this] {
+                if (m_autoCheckUpdate) checkForUpdates(false);
+            });
+        }
     }
 }
 
 void MainWindow::setAutostart(bool on) {
     QSettings s(settingsPath(), QSettings::IniFormat);
     // 候选/隔离运行保护：settings.ini 里 ui/manageAutostart=false 时仅保存本地状态，
-    // 不写 HKCU Run（避免现代 UI 候选版覆盖或删除生产 classic 的开机自启项）。
+    // 不写 HKCU Run（避免现代 UI 发行版覆盖或删除生产 classic 的开机自启项）。
     if (s.value("ui/manageAutostart", true).toBool()) {
 #ifdef Q_OS_WIN
         // 开机自启：写入 HKCU Run 键（仅一个字符串值，不占磁盘空间）

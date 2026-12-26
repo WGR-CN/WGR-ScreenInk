@@ -41,6 +41,8 @@ public:
     void setStartupCollapsed(bool collapsed); // Settings-2：启动收起状态桥镜像
     void setSlideshowAuto(bool enabled);      // Settings-2：放映自动联动桥镜像
     void setDefaultTool(int tool);            // Settings-2：默认批注工具桥镜像
+    void setAutoCheckUpdate(bool enabled);    // UI-5 发行版：关于页自动检查更新
+    void setUpdaterStatus(const QString &status);
     void openSettings();                // 打开设置中心（modern 有效；classic 无操作）
     bool isCollapsed() const;
     bool isShown() const;
@@ -67,6 +69,8 @@ signals:
     void settingsWidthRequested(qreal width);
     void resetPenDefaultsRequested();
     void resetSettingsRequested();
+    void autoCheckUpdateRequested(bool enabled);
+    void checkUpdateRequested();
 
 private:
     friend class Ui4SelfTest;
