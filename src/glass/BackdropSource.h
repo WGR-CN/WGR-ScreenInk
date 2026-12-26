@@ -22,10 +22,13 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <QByteArray>
 #include <QImage>
 #include <QPoint>
 #include <QString>
 #include <QtGlobal>
+
+struct BackdropDxgi;
 
 class BackdropSource {
 public:
@@ -39,7 +42,10 @@ public:
 
     // 采样以 screenPosPhys 为左上角、尺寸为当前输出大小的屏幕区域。
     // 返回 false 时 stats.lastError 携带原因；成功时 out 为深拷贝。
+    // changed 非空时做帧间差异检测：DIB 像素与上一帧完全一致则跳过 QImage 拷贝，
+    // 置 *changed=false（out 保持不变）；changed 为空时保持旧行为（始终拷贝并视为变化）。
     bool grab(const QPoint &screenPosPhys, QImage &out);
+    bool grab(const QPoint &screenPosPhys, QImage &out, bool *changed);
 
     // UI-4 隔离验证专用：目标 HWND 非空时从该窗口 DC 采样（GetWindowDC+BitBlt），
     // 采样坐标仍为屏幕物理坐标，内部换算成相对目标窗口的偏移。
@@ -53,14 +59,26 @@ public:
     void setIncludeLayered(bool on) { m_includeLayered = on; }
     bool includeLayered() const { return m_includeLayered; }
 
+    // 是否允许屏幕路径使用 DXGI Desktop Duplication。默认 true；
+    // 同一输出仅允许一个 Desktop Duplication 会话，辅助采样器/探针/截图器应关闭，
+    // 避免与主玻璃采样线程争抢导致 DuplicateOutput 失败告警。
+    void setAllowDxgi(bool on) { m_allowDxgi = on; }
+    bool allowDxgi() const { return m_allowDxgi; }
+
     struct Stats {
         bool lastOk = false;
         QString lastError;
-        double lastSampleMs = 0.0;    // 最近一次 BitBlt 耗时
+        double lastSampleMs = 0.0;    // 最近一次 BitBlt/复制耗时
         double avgSampleMs = 0.0;     // 指数滑动平均（alpha=0.1）
         quint64 sampleCount = 0;
+        quint64 changedCount = 0;     // 与上一帧像素不同的采样次数（跳过空闲去重）
+        quint64 unchangedCount = 0;   // 像素完全一致、被去重复用的采样次数
+        bool lastChanged = false;
         int w = 0, h = 0;
         bool windowCapture = false;   // 最近一次采样走窗口 DC（隔离验证路径）
+        bool dxgiDuplication = false; // 生产屏幕路径是否使用 DXGI Desktop Duplication
+        QString backend;              // gdi-window / gdi-screen / dxgi-duplication / dxgi-fallback-...
+        QString fallbackReason;       // DXGI 不可用/丢失时的原因记录（回退 GDI 屏幕 DC）
     };
     const Stats &stats() const { return m_stats; }
 
@@ -68,6 +86,10 @@ public:
 
 private:
     void fail(const QString &msg);
+    void releaseGdi();
+    bool grabDxgi(const QPoint &screenPosPhys, QImage &out, bool *changed);
+    bool ensureDxgi(const QPoint &screenPosPhys);
+    void releaseDxgi();
 
     HBITMAP m_dib = nullptr;
     HDC m_memDc = nullptr;
@@ -75,8 +97,12 @@ private:
     void *m_bits = nullptr;
     int m_w = 0, m_h = 0, m_stride = 0;
     bool m_includeLayered = false;
+    bool m_allowDxgi = true;
     HWND m_windowTarget = nullptr;
     QString m_lastLoggedError;
+    QByteArray m_prevBits;   // 上一帧像素，用于无变化背景跳过拷贝/上传/模糊
     Stats m_stats;
     LARGE_INTEGER m_freq{};
+    BackdropDxgi *m_dxgi = nullptr;   // DXGI Desktop Duplication 状态（仅屏幕路径懒初始化）
+    bool m_dxgiTried = false;
 };

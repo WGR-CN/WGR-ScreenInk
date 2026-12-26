@@ -172,7 +172,7 @@ WgrGlassPanel {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 20; height: 20
                         name: root.navIcons[index]
-                        color: root.navIndex === index ? WgrTheme.t.accent : WgrTheme.t.textDim
+                        color: root.navIndex === index ? WgrTheme.t.accentInk : WgrTheme.t.textDim
                     }
 
                     Text {
@@ -181,7 +181,7 @@ WgrGlassPanel {
                         text: modelData
                         font { family: WgrTheme.fontFamily; pixelSize: 13
                                weight: root.navIndex === index ? Font.DemiBold : Font.Normal }
-                        color: root.navIndex === index ? WgrTheme.t.accent : WgrTheme.t.text
+                        color: root.navIndex === index ? WgrTheme.t.accentInk : WgrTheme.t.text
                     }
 
                     Rectangle {   // trailing pip when active
@@ -408,7 +408,7 @@ WgrGlassPanel {
                     anchors.centerIn: parent
                     text: "UI-3 候选"
                     font { family: WgrTheme.fontFamily; pixelSize: 10; weight: Font.DemiBold }
-                    color: WgrTheme.t.accent
+                    color: WgrTheme.t.accentInk
                 }
             }
         }

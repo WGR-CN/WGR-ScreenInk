@@ -74,7 +74,7 @@ WgrGlassPanel {
                         scale: 0.82
                         color: modelData.danger
                                ? WgrTheme.t.danger
-                               : (rowItem.checkedState ? WgrTheme.t.accent : WgrTheme.t.textDim)
+                               : (rowItem.checkedState ? WgrTheme.t.accentInk : WgrTheme.t.textDim)
                     }
                 }
 
@@ -107,7 +107,7 @@ WgrGlassPanel {
                         Text {
                             text: "已开启"
                             font { family: WgrTheme.fontFamily; pixelSize: 10; weight: Font.DemiBold }
-                            color: WgrTheme.t.accent
+                            color: WgrTheme.t.accentInk
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }

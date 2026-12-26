@@ -65,6 +65,6 @@ m3 {
                  src/glass/GlassShaderManager.h src/glass/BackdropSource.h \
                  src/glass/GlassBackdropWindow.h
     RESOURCES += qmlui/qmlui.qrc src/glass/glass_shaders.qrc
-    win32: LIBS += -lpsapi -lopengl32 -ldwmapi -lgdi32
+    win32: LIBS += -lpsapi -lopengl32 -ldwmapi -lgdi32 -ld3d11 -ldxgi
 }
 

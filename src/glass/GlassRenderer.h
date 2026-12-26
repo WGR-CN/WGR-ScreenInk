@@ -67,12 +67,22 @@ public:
     // 最近一帧是否实际执行了合成（诊断/自测用）
     int lastRegionCount() const { return m_lastRegionCount; }
 
+    // UI-4.1 阶段耗时（指数滑动平均，ms）与缓存/复用计数（诊断/性能报告用）
+    double uploadMsAvg() const { return m_uploadMsAvg; }
+    double blurMsAvg() const { return m_blurMsAvg; }
+    double compositeMsAvg() const { return m_compositeMsAvg; }
+    quint64 uploadCount() const { return m_uploadCount; }
+    quint64 blurRunCount() const { return m_blurRunCount; }
+    quint64 blurReuseCount() const { return m_blurReuseCount; }
+    quint64 compositeRunCount() const { return m_compositeRunCount; }
+    quint64 fboRebuildCount() const { return m_fboRebuildCount; }
+
     // 释放全部 GL 资源（需上下文 current）。之后可重新 initialize() 复用。
     void release();
 
 private:
     void ensureFbos();
-    void uploadBackdrop();
+    bool uploadBackdrop();
     void drawQuad();
 
     QOpenGLFunctions_3_3_Core *m_gl = nullptr;   // initialize() 创建，release() 释放
@@ -86,11 +96,13 @@ private:
     int m_backdropW = 0;
     int m_backdropH = 0;
     bool m_backdropDirty = false;
+    bool m_backdropFlipY = false;      // 背景纹理为 Qt 顶部原点（上传时未翻转），模糊采样翻转 Y
     QImage m_pendingBackdrop;     // QImage 模式待上传的图像
 
     GLuint m_fboA = 0, m_texA = 0;   // 模糊 ping
     GLuint m_fboB = 0, m_texB = 0;   // 模糊 pong（合成 pass 输入）
     int m_fboW = 0, m_fboH = 0;
+    bool m_blurValid = false;        // 模糊 FBO(B) 是否与当前背景纹理/配置/尺寸一致
 
     GLuint m_vao = 0;
     GLuint m_vbo = 0;
@@ -98,4 +110,13 @@ private:
     GlassShaderManager *m_shaders = nullptr;
     float m_sigmaSteps = 1.0f;    // 模糊 sigma（步长单位），由 blurRadius/downsample 推导
     int m_lastRegionCount = 0;
+
+    double m_uploadMsAvg = 0.0;
+    double m_blurMsAvg = 0.0;
+    double m_compositeMsAvg = 0.0;
+    quint64 m_uploadCount = 0;
+    quint64 m_blurRunCount = 0;
+    quint64 m_blurReuseCount = 0;
+    quint64 m_compositeRunCount = 0;
+    quint64 m_fboRebuildCount = 0;
 };

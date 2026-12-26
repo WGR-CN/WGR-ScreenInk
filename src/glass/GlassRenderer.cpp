@@ -3,6 +3,7 @@
 
 #include "GlassShaderManager.h"
 
+#include <QElapsedTimer>
 #include <QOpenGLShaderProgram>
 #include <QVector2D>
 #include <QVector4D>
@@ -109,12 +110,24 @@ void GlassRenderer::release() {
     m_fboW = m_fboH = 0;
     m_backdropW = m_backdropH = 0;
     m_backdropDirty = false;
+    m_backdropFlipY = false;
+    m_blurValid = false;
     m_pendingBackdrop = QImage();
+    m_uploadMsAvg = m_blurMsAvg = m_compositeMsAvg = 0.0;
+    m_uploadCount = m_blurRunCount = m_blurReuseCount = 0;
+    m_compositeRunCount = 0;
+    m_fboRebuildCount = 0;
+    m_lastRegionCount = 0;
 }
 
 void GlassRenderer::resize(int widthPx, int heightPx) {
-    m_w = widthPx > 0 ? widthPx : 0;
-    m_h = heightPx > 0 ? heightPx : 0;
+    const int nw = widthPx > 0 ? widthPx : 0;
+    const int nh = heightPx > 0 ? heightPx : 0;
+    if (nw == m_w && nh == m_h)
+        return;
+    m_w = nw;
+    m_h = nh;
+    m_blurValid = false;   // 模糊 FBO 尺寸随窗口变化，下一帧重建
 }
 
 void GlassRenderer::setConfig(const GlassConfig &cfg) {
@@ -124,6 +137,7 @@ void GlassRenderer::setConfig(const GlassConfig &cfg) {
     const float sigma = m_cfg.blurRadius * m_cfg.downsample / 2.5f;
     m_sigmaSteps = qBound(0.35f, sigma, float(half) * 0.85f);
     m_fboW = 0;   // 触发 ensureFbos 下一帧按新 downsample 重建
+    m_blurValid = false;
 }
 
 void GlassRenderer::setBackgroundTexture(const QImage &image) {
@@ -140,6 +154,8 @@ void GlassRenderer::setBackgroundTexture(GLuint texture, int width, int height) 
     m_backdropW = width;
     m_backdropH = height;
     m_backdropDirty = false;
+    m_backdropFlipY = false;   // 外部 GL 纹理约定为 GL 左下原点，不翻转
+    m_blurValid = false;
     m_pendingBackdrop = QImage();
 }
 
@@ -150,6 +166,8 @@ void GlassRenderer::clearBackgroundTexture() {
     m_backdropExternal = false;
     m_backdropW = m_backdropH = 0;
     m_backdropDirty = false;
+    m_backdropFlipY = false;
+    m_blurValid = false;
     m_pendingBackdrop = QImage();
 }
 
@@ -196,25 +214,44 @@ void GlassRenderer::ensureFbos() {
     m_fboB = fbo[1];
     m_fboW = targetW;
     m_fboH = targetH;
+    m_blurValid = false;   // 新 FBO 内容未定义，必须重算模糊
+    ++m_fboRebuildCount;
 }
 
-void GlassRenderer::uploadBackdrop() {
+bool GlassRenderer::uploadBackdrop() {
     if (m_backdropExternal || !m_backdropDirty || m_pendingBackdrop.isNull() || !m_gl)
-        return;
-    QImage img = m_pendingBackdrop.convertToFormat(QImage::Format_RGBA8888)
-                     .mirrored(false, true);   // Qt 左上原点 → GL 左下原点
+        return false;
+    // UI-4.1：避免每帧 convertToFormat + mirrored 的 CPU 拷贝。
+    // Format_RGB32 / Format_ARGB32 在小端内存布局即 BGRA，直接以 GL_BGRA 上传，
+    // 顶部向下的行序由模糊 shader 的 uFlipY 处理。
+    QImage img = m_pendingBackdrop;   // 隐式共享，仅当格式不兼容时才真正转换
+    GLenum glFormat = GL_BGRA;
+    if (img.format() != QImage::Format_RGB32
+        && img.format() != QImage::Format_ARGB32
+        && img.format() != QImage::Format_ARGB32_Premultiplied) {
+        img = img.convertToFormat(QImage::Format_RGBA8888);
+        glFormat = GL_RGBA;
+    }
     m_gl->glBindTexture(GL_TEXTURE_2D, m_backdropTex);
+    m_gl->glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    m_gl->glPixelStorei(GL_UNPACK_ROW_LENGTH, img.bytesPerLine() / 4);
     if (img.width() != m_backdropW || img.height() != m_backdropH) {
-        m_gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, img.width(), img.height(), 0, GL_RGBA,
+        m_gl->glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, img.width(), img.height(), 0, glFormat,
                            GL_UNSIGNED_BYTE, img.constBits());
         m_backdropW = img.width();
         m_backdropH = img.height();
     } else {
-        m_gl->glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, img.width(), img.height(), GL_RGBA,
+        m_gl->glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, img.width(), img.height(), glFormat,
                               GL_UNSIGNED_BYTE, img.constBits());
     }
+    m_gl->glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     m_gl->glBindTexture(GL_TEXTURE_2D, 0);
+    m_backdropFlipY = true;
     m_backdropDirty = false;
+    m_blurValid = false;   // 新背景帧：必须重算模糊
+    ++m_uploadCount;
+    m_pendingBackdrop = QImage();
+    return true;
 }
 
 void GlassRenderer::drawQuad() {
@@ -260,9 +297,16 @@ void GlassRenderer::renderRegions(const QVector<GlassRegion> &regions) {
     F->glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDstA);
     depthOn = F->glIsEnabled(GL_DEPTH_TEST);
 
+    QElapsedTimer stage;
+    stage.start();
+    auto ema = [](double &avg, double v) { avg += (v - avg) * 0.1; };
+
     do {
         ensureFbos();       // 自保存/恢复绑定，不再重置为 0
-        uploadBackdrop();
+        if (uploadBackdrop()) {
+            ema(m_uploadMsAvg, double(stage.nsecsElapsed()) / 1e6);
+        }
+        stage.restart();
         if (!m_ok || m_backdropW == 0 || m_fboA == 0)
             break;
 
@@ -274,30 +318,41 @@ void GlassRenderer::renderRegions(const QVector<GlassRegion> &regions) {
         F->glDisable(GL_DEPTH_TEST);
         F->glDisable(GL_BLEND);
 
-        // Pass 1：水平高斯（背景全分辨率 → 降采样 FBO A）
-        F->glBindFramebuffer(GL_FRAMEBUFFER, m_fboA);
-        F->glViewport(0, 0, m_fboW, m_fboH);
-        blur->bind();
-        blur->setUniformValue("uTex", 0);
-        blur->setUniformValue("uDir", QVector2D(1.0f / float(m_fboW), 0.0f));
-        blur->setUniformValue("uSigma", m_sigmaSteps);
-        blur->setUniformValue("uSteps", m_cfg.blurSteps);
-        F->glActiveTexture(GL_TEXTURE0);
-        F->glBindTexture(GL_TEXTURE_2D, m_backdropTex);
-        drawQuad();
-        blur->release();
+        if (!m_blurValid) {
+            // Pass 1：水平高斯（背景全分辨率 → 降采样 FBO A）
+            F->glBindFramebuffer(GL_FRAMEBUFFER, m_fboA);
+            F->glViewport(0, 0, m_fboW, m_fboH);
+            blur->bind();
+            blur->setUniformValue("uTex", 0);
+            blur->setUniformValue("uDir", QVector2D(1.0f / float(m_fboW), 0.0f));
+            blur->setUniformValue("uSigma", m_sigmaSteps);
+            blur->setUniformValue("uSteps", m_cfg.blurSteps);
+            blur->setUniformValue("uFlipY", m_backdropFlipY ? 1 : 0);
+            F->glActiveTexture(GL_TEXTURE0);
+            F->glBindTexture(GL_TEXTURE_2D, m_backdropTex);
+            drawQuad();
+            blur->release();
 
-        // Pass 2：垂直高斯（FBO A → FBO B）
-        F->glBindFramebuffer(GL_FRAMEBUFFER, m_fboB);
-        F->glViewport(0, 0, m_fboW, m_fboH);
-        blur->bind();
-        blur->setUniformValue("uTex", 0);
-        blur->setUniformValue("uDir", QVector2D(0.0f, 1.0f / float(m_fboH)));
-        blur->setUniformValue("uSigma", m_sigmaSteps);
-        blur->setUniformValue("uSteps", m_cfg.blurSteps);
-        F->glBindTexture(GL_TEXTURE_2D, m_texA);
-        drawQuad();
-        blur->release();
+            // Pass 2：垂直高斯（FBO A → FBO B）
+            F->glBindFramebuffer(GL_FRAMEBUFFER, m_fboB);
+            F->glViewport(0, 0, m_fboW, m_fboH);
+            blur->bind();
+            blur->setUniformValue("uTex", 0);
+            blur->setUniformValue("uDir", QVector2D(0.0f, 1.0f / float(m_fboH)));
+            blur->setUniformValue("uSigma", m_sigmaSteps);
+            blur->setUniformValue("uSteps", m_cfg.blurSteps);
+            blur->setUniformValue("uFlipY", 0);
+            F->glBindTexture(GL_TEXTURE_2D, m_texA);
+            drawQuad();
+            blur->release();
+            m_blurValid = true;
+            ++m_blurRunCount;
+        } else {
+            // 背景/配置/FBO 均未变化：复用上一帧模糊结果，跳过水平+垂直模糊
+            ++m_blurReuseCount;
+        }
+        ema(m_blurMsAvg, double(stage.nsecsElapsed()) / 1e6);
+        stage.restart();
 
         // Pass 3：合成（折射 + 色散 + 高光 + 圆角蒙版）→ 调用方帧缓冲。
         // 模糊纹理只算一次，逐个区域做合成 pass（区域间互不重叠）。
@@ -335,6 +390,8 @@ void GlassRenderer::renderRegions(const QVector<GlassRegion> &regions) {
             ++m_lastRegionCount;
         }
         comp->release();
+        ema(m_compositeMsAvg, double(stage.nsecsElapsed()) / 1e6);
+        ++m_compositeRunCount;
     } while (false);
 
     // 单一出口：完整恢复调用方状态

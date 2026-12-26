@@ -49,6 +49,7 @@ public:
 private:
     void runMainFlow();
     void runFallbackFlow();
+    void runRealCaptureFlow();   // UI-4.1：真实桌面屏幕 DC（生产路径）独立验证
     void failAndQuit(const QString &why);
 
     // ---- 基础设施 ----
@@ -67,7 +68,7 @@ private:
         return cond();
     }
     bool locateComponents();
-    void setupBackdropWindow();
+    void setupBackdropWindow(bool useWindowDcTestHook = true);
     void teardownBackdropWindow();
 
     // ---- 真实输入（进程内合成事件，不操作系统鼠标） ----
@@ -103,7 +104,9 @@ private:
     bool expandWithGlassLatency(int &activationMs);
     int zRankOf(HWND h) const;
     QImage captureBgWindowPhysical() const;
+    QImage captureScreenPhysical(const QRect &physRect, bool *ok = nullptr) const;
     QImage compositeFrame(bool includeHandles = true) const;
+    QImage compositeFromScreenCapture(bool includeHandles = true) const;
 
     // ---- 截图 ----
     bool captureLive(const QString &name, bool saveRawFb = true);

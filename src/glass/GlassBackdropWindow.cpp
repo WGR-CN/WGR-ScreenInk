@@ -11,6 +11,7 @@
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QDebug>
+#include <chrono>
 #include <cstdio>
 
 namespace {
@@ -45,6 +46,7 @@ GlassBackdropWindow::GlassBackdropWindow(QWidget *parent)
     fmt.setVersion(3, 3);
     fmt.setProfile(QSurfaceFormat::CoreProfile);
     setFormat(fmt);
+    m_timer.setSingleShot(true);   // UI-4.1：单次定时器自调度，按帧预算稳定节拍
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &GlassBackdropWindow::sampleFrame);
 }
@@ -66,22 +68,32 @@ void GlassBackdropWindow::releaseGlResources() {
 }
 
 void GlassBackdropWindow::setGlassRegions(const QVector<GlassRegionLogical> &regions) {
+    if (m_regions == regions && m_useRegions == !regions.isEmpty())
+        return;   // 区域未变化：不产生无意义重绘
     m_regions = regions;
     m_useRegions = !regions.isEmpty();
-    update();
+    m_needsRender = true;
+    if (isVisible())
+        update();
 }
 
 void GlassBackdropWindow::clearGlassRegions() {
+    if (m_regions.isEmpty() && !m_useRegions)
+        return;
     m_regions.clear();
     m_useRegions = false;
-    update();
+    m_needsRender = true;
+    if (isVisible())
+        update();
 }
 
 void GlassBackdropWindow::setThemeDark(bool dark) {
     m_darkTheme = dark;
     m_cfg = dark ? GlassConfig::modernDark() : GlassConfig::modernLight();
     m_renderer.setConfig(m_cfg);
-    update();
+    m_needsRender = true;
+    if (isVisible())
+        update();
 }
 
 void GlassBackdropWindow::start(int fps) {
@@ -95,21 +107,27 @@ void GlassBackdropWindow::start(int fps) {
                 .arg(windowOpacity(), 0, 'f', 2)
                 .arg(reinterpret_cast<quintptr>(m_hwndBelow), 0, 16));
     m_fps = fps > 0 ? fps : 30;
-    m_hwndSelf = reinterpret_cast<HWND>(winId());   // 强制创建原生窗口
+    m_running = true;
+    m_hwndSelf.store(reinterpret_cast<HWND>(winId()));   // 强制创建原生窗口
     applyNativeFlags();
     setVisible(true);
     // Z 序：有跟随目标 → 插到目标正下方；无目标 → 置顶层兜底（保证可见）
     if (m_hwndBelow && IsWindow(m_hwndBelow)) {
-        SetWindowPos(m_hwndSelf, m_hwndBelow, 0, 0, 0, 0,
+        SetWindowPos(m_hwndSelf.load(), m_hwndBelow, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else {
-        SetWindowPos(m_hwndSelf, HWND_TOPMOST, 0, 0, 0, 0,
+        SetWindowPos(m_hwndSelf.load(), HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         m_topmostApplied = true;
     }
     clearFocus();
+    m_lastStatsMs = 0;
+    m_frameCount = 0;
+    m_fpsShown = 0.0;
+    m_needsRender = true;
+    m_tickClock.restart();
     if (!m_timer.isActive())
-        m_timer.start(1000 / m_fps);
+        m_timer.start(0);
     // 工作线程：BitBlt 与 DWM 合成同步（实测 ~17-19ms），GUI 线程直采会拖垮帧率
     if (!m_capRun) {
         m_capRun = true;
@@ -118,12 +136,15 @@ void GlassBackdropWindow::start(int fps) {
 }
 
 void GlassBackdropWindow::stop() {
+    m_running = false;
     m_timer.stop();
     if (m_capRun) {
         m_capRun = false;
+        m_capCv.notify_all();
         if (m_capThread.joinable())
             m_capThread.join();
     }
+    m_visibleCapture = false;
     setVisible(false);
 }
 
@@ -249,17 +270,38 @@ void GlassBackdropWindow::showEvent(QShowEvent *e) {
     }
     if (!m_flagsApplied)
         applyNativeFlags();
-    if (m_hwndSelf && IsWindow(m_hwndSelf)) {
+    if (m_hwndSelf && IsWindow(m_hwndSelf.load())) {
         if (m_hwndBelow && IsWindow(m_hwndBelow)) {
-            SetWindowPos(m_hwndSelf, m_hwndBelow, 0, 0, 0, 0,
+            SetWindowPos(m_hwndSelf.load(), m_hwndBelow, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         } else {
-            SetWindowPos(m_hwndSelf, HWND_TOPMOST, 0, 0, 0, 0,
+            SetWindowPos(m_hwndSelf.load(), HWND_TOPMOST, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             m_topmostApplied = true;
         }
     }
     clearFocus();
+    // UI-4.1：恢复显示 → 唤醒采样线程、重置统计窗口并从当前背景立即渲染一帧
+    m_capForceFresh = true;
+    m_visibleCapture = true;
+    m_capCv.notify_all();
+    if (m_running) {
+        m_lastStatsMs = 0;
+        m_frameCount = 0;
+        m_fpsShown = 0.0;
+        m_needsRender = true;
+        m_tickClock.restart();
+        if (!m_timer.isActive())
+            m_timer.start(0);
+    }
+}
+
+void GlassBackdropWindow::hideEvent(QHideEvent *e) {
+    // UI-4.1：收起/隐藏时停止 GUI 渲染定时器，采样线程进入条件变量等待（零 BitBlt/零 GL）
+    m_visibleCapture = false;
+    m_timer.stop();
+    m_capCv.notify_all();
+    QOpenGLWidget::hideEvent(e);
 }
 
 bool GlassBackdropWindow::event(QEvent *e) {
@@ -358,73 +400,153 @@ void GlassBackdropWindow::captureLoop() {
     BackdropSource src;
     src.setWindowCaptureTarget(m_captureWindow.load());
     HWND seenTarget = m_captureWindow.load();
-    LARGE_INTEGER freq{}, t0{};
+    LARGE_INTEGER freq{};
     QueryPerformanceFrequency(&freq);
     const int fps = m_fps > 0 ? m_fps : 30;
     const double frameMs = 1000.0 / double(fps);
-    while (m_capRun) {
+    const double idleMs = 1000.0 / 15.0;   // 背景连续无变化时降频到 15Hz 继续探测
+    int unchangedStreak = 0;
+    bool forceFresh = false;
+    auto waitInterruptible = [this](int ms) {
+        std::unique_lock<std::mutex> lk(m_capWaitMtx);
+        m_capCv.wait_for(lk, std::chrono::milliseconds(ms), [this] {
+            return !m_capRun.load() || !m_visibleCapture.load();
+        });
+    };
+    while (m_capRun.load()) {
+        if (!m_visibleCapture.load()) {
+            unchangedStreak = 0;
+            std::unique_lock<std::mutex> lk(m_capWaitMtx);
+            m_capCv.wait_for(lk, std::chrono::milliseconds(200), [this] {
+                return !m_capRun.load() || m_visibleCapture.load();
+            });
+            continue;
+        }
+        LARGE_INTEGER t0{};
         QueryPerformanceCounter(&t0);
         const HWND wantTarget = m_captureWindow.load();
         if (wantTarget != seenTarget) {
             seenTarget = wantTarget;
             src.setWindowCaptureTarget(wantTarget);
+            forceFresh = true;
         }
-        const HWND self = m_hwndSelf;
+        if (m_capForceFresh.exchange(false))
+            forceFresh = true;
+        const HWND self = m_hwndSelf.load();
         if (!self || !IsWindow(self) || !IsWindowVisible(self)) {
-            Sleep(20);
+            waitInterruptible(30);
+            unchangedStreak = 0;
             continue;
         }
         RECT r{};
         if (!GetWindowRect(self, &r)) {
-            Sleep(20);
+            waitInterruptible(30);
+            unchangedStreak = 0;
             continue;
         }
         const int w = int(r.right - r.left);
         const int h = int(r.bottom - r.top);
         if (w <= 0 || h <= 0) {
-            Sleep(20);
+            waitInterruptible(30);
+            unchangedStreak = 0;
             continue;
         }
         if (!src.ensureSize(w, h)) {
             std::lock_guard<std::mutex> lk(m_capMtx);
             m_capStats = src.stats();
             m_capStatsErr = src.stats().lastError;
-            Sleep(50);
+            waitInterruptible(50);
             continue;
         }
         QImage img;
-        if (src.grab(QPoint(r.left, r.top), img)) {
+        bool changed = false;
+        const bool ok = forceFresh
+            ? src.grab(QPoint(r.left, r.top), img)          // 强制产出（重置差异基线由调用方处理）
+            : src.grab(QPoint(r.left, r.top), img, &changed);
+        forceFresh = false;
+        {
             std::lock_guard<std::mutex> lk(m_capMtx);
-            m_capLatest = img;
-            m_capFresh = true;
             m_capStats = src.stats();
-        } else {
-            std::lock_guard<std::mutex> lk(m_capMtx);
-            m_capStats = src.stats();
-            m_capStatsErr = src.stats().lastError;
+            if (ok) {
+                m_capStatsErr.clear();
+                if (!img.isNull()) {   // 新帧（像素变化或强制产出）；未变化时 out 保持空
+                    m_capLatest = img;
+                    m_capFresh = true;
+                }
+            } else {
+                m_capStatsErr = src.stats().lastError;
+            }
         }
-        // 节流到渲染帧率：GUI 以 30fps 消费，采样同步 30Hz。
-        // BitBlt 与 DWM 合成同步（~16.5ms 等待），全速连续采样会与玻璃自身
-        // 的 present 争抢合成槽位（实测把帧率压到 ~21fps）；降到 30Hz 后双方错峰。
+        // UI-4.1：新帧就绪立刻投递 GUI 唤醒事件，让 update/paint 在 BitBlt 之后的
+        // 采样线程休眠窗口内完成渲染与 DWM 呈现，避免固定 30Hz GUI 定时器与下一次
+        // BitBlt 相位碰撞（此前实测把平均帧率压到 ~19-20fps）。
+        if (ok && !img.isNull() && m_visibleCapture.load()
+            && !m_wakePending.exchange(true)) {
+            QMetaObject::invokeMethod(this, [this]() { onCaptureReady(); },
+                                      Qt::QueuedConnection);
+        }
+        if (ok && !img.isNull()) {
+            unchangedStreak = 0;
+        } else if (ok) {
+            ++unchangedStreak;
+        }
+        // 节流到渲染帧率：GUI 以 30fps 消费，采样同步 30Hz；背景长时间无变化时
+        // 降频到 15Hz 继续探测变化（避免持续 30Hz BitBlt 空转），一旦变化立刻恢复 30Hz。
         LARGE_INTEGER t1{};
         QueryPerformanceCounter(&t1);
         const double elapsedMs = freq.QuadPart > 0
             ? double(t1.QuadPart - t0.QuadPart) * 1000.0 / double(freq.QuadPart) : 0.0;
+        const double targetMs = unchangedStreak >= 12 ? qMax(frameMs, idleMs) : frameMs;
         if (m_capRun) {
-            const int sleepMs = int(frameMs - elapsedMs);
+            const int sleepMs = int(targetMs - elapsedMs);
             if (sleepMs > 1)
-                Sleep(sleepMs);
+                waitInterruptible(sleepMs);
         }
     }
     src.release();
 }
 
+void GlassBackdropWindow::onCaptureReady() {
+    m_wakePending.store(false);
+    if (!m_running || !m_glOk || !m_visibleCapture.load())
+        return;
+    QImage frame;
+    {
+        std::lock_guard<std::mutex> lk(m_capMtx);
+        if (m_capFresh) {
+            frame = m_capLatest;
+            m_capFresh = false;
+        }
+    }
+    if (!frame.isNull()) {
+        QElapsedTimer ut;
+        ut.start();
+        m_renderer.setBackgroundTexture(frame);
+        m_setBgMsAvg = m_setBgMsAvg * 0.9 + double(ut.nsecsElapsed()) / 1e6 * 0.1;
+        m_needsRender = true;
+    }
+    if (m_needsRender) {
+        m_needsRender = false;
+        update();
+    }
+}
+
+void GlassBackdropWindow::scheduleNextTick() {
+    if (!m_running || !isVisible() || !m_glOk)
+        return;
+    const double frameMs = 1000.0 / double(m_fps > 0 ? m_fps : 30);
+    const qint64 elapsedMs = m_tickClock.isValid() ? m_tickClock.elapsed() : 0;
+    const int delay = int(qBound<qint64>(qint64(1), qint64(qRound(frameMs - double(elapsedMs))), qint64(250)));
+    m_timer.start(delay);
+}
+
 void GlassBackdropWindow::sampleFrame() {
-    if (!m_glOk || !isVisible())
+    m_tickClock.restart();
+    if (!m_running || !m_glOk || !isVisible())
         return;
     syncFollowAndZOrder();
 
-    // 取工作线程的最新帧（生产者-消费者；无新帧则复用上一帧背景渲染）
+    // 取工作线程的最新帧（生产者-消费者）；无新帧则完全跳过上传/模糊/重绘
     QImage frame;
     bool fresh = false;
     {
@@ -438,19 +560,23 @@ void GlassBackdropWindow::sampleFrame() {
     if (fresh && !frame.isNull()) {
         QElapsedTimer ut;
         ut.start();
-        m_renderer.setBackgroundTexture(frame);   // 内部格式转换+翻转+上传（GUI 线程）
-        m_uploadMsAvg = m_uploadMsAvg * 0.9
-                        + double(ut.nsecsElapsed()) / 1e6 * 0.1;
+        m_renderer.setBackgroundTexture(frame);   // 仅保存隐式共享引用，真正上传在 paintGL
+        m_setBgMsAvg = m_setBgMsAvg * 0.9
+                       + double(ut.nsecsElapsed()) / 1e6 * 0.1;
+        m_needsRender = true;
     }
 
-    ++m_frameCount;
-    update();   // 触发 paintGL
+    if (fresh || m_needsRender) {
+        m_needsRender = false;
+        update();   // 仅在出现新背景帧/区域变化/主题变化/重新显示时触发 paintGL
+    }
 
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (m_lastStatsMs == 0)
         m_lastStatsMs = now;
     if (now - m_lastStatsMs >= 1000) {
         const double elapsed = double(now - m_lastStatsMs) / 1000.0;
+        // 真实渲染帧率：统计窗口内实际进入 paintGL 的次数（不是定时器 tick 次数）
         m_fpsShown = double(m_frameCount) / qMax(elapsed, 0.001);
         m_frameCount = 0;
         m_lastStatsMs = now;
@@ -458,11 +584,14 @@ void GlassBackdropWindow::sampleFrame() {
         emit statsUpdated(m_fpsShown, st.avgSampleMs, st.lastOk,
                           st.lastOk ? QString() : m_capStatsErr);
     }
+    scheduleNextTick();
 }
 
 void GlassBackdropWindow::paintGL() {
     if (!m_glOk)
         return;
+    ++m_frameCount;
+    ++m_renderedFrames;
     QElapsedTimer pt;
     pt.start();
     // 每帧清透明：QOpenGLWidget 的 FBO 帧间保留，不清屏会残留上一帧
@@ -491,6 +620,7 @@ void GlassBackdropWindow::paintGL() {
         m_renderer.render(glassRectGL);   // 玻璃覆盖整窗（GL 坐标，原点左下）
     }
     m_paintMsAvg = m_paintMsAvg * 0.9 + double(pt.nsecsElapsed()) / 1e6 * 0.1;
+    m_needsRender = false;
 }
 
 BackdropSource::Stats GlassBackdropWindow::backdropStats() const {

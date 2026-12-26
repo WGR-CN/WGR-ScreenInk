@@ -79,44 +79,27 @@ public:
 
 protected:
     void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
+        // 测试背景非产品代码：全分辨率逐帧 QPainter 重绘约 33ms/帧，会独占 GUI 线程并
+        // 压低待测玻璃帧率。改为 buildCache() 预渲染静态层（渐变/光斑/棋盘/标题/网格），
+        // 每帧仅做整像素水平滚动贴图 + 9 条移动彩条 + 单行动态文字，保持持续像素变化
+        // 与高反差特征，GUI 绘制负载降至数毫秒。
         const int W = width(), H = height();
         const double t = m_clock.elapsed() / 1000.0;
         const int hue = int(std::fmod(t * 22.0, 360.0));
-        QLinearGradient g(0, 0, W, H);
-        g.setColorAt(0.0, QColor::fromHsv((200 + hue) % 360, 170, 150));
-        g.setColorAt(0.45, QColor::fromHsv((275 + hue) % 360, 150, 190));
-        g.setColorAt(1.0, QColor::fromHsv((25 + hue) % 360, 175, 200));
-        p.fillRect(rect(), g);
-
-        p.setRenderHint(QPainter::SmoothPixmapTransform, true);
-        p.setCompositionMode(QPainter::CompositionMode_Plus);
-        for (int i = 0; i < 6; ++i) {
-            const double px = W * (0.12 + 0.16 * i) + std::sin(t * 0.55 + i * 1.3) * W * 0.10;
-            const double py = H * (0.28 + 0.11 * (i % 3)) + std::cos(t * 0.47 + i * 0.9) * H * 0.16;
-            const double rad = 200.0 + 55.0 * (i % 3);
-            p.setOpacity(0.75);
-            p.drawPixmap(QRectF(px - rad, py - rad, rad * 2, rad * 2), m_spot, m_spot.rect());
+        QPainter p(this);
+        const int scroll = int(std::fmod(t * 96.0, double(W))) % W;
+        if (scroll <= 0)
+            p.drawPixmap(0, 0, m_base);
+        else {
+            p.drawPixmap(0, 0, m_base, scroll, 0, W - scroll, H);
+            p.drawPixmap(W - scroll, 0, m_base, 0, 0, scroll, H);
         }
-        p.setOpacity(1.0);
-        p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-
-        const QRect band(0, int(H * 0.18), W, H - int(H * 0.18));
-        p.save();
-        p.setClipRect(band);
-        const int offX = int(std::fmod(t * 96.0, 52.0));
-        p.drawTiledPixmap(band, m_checker, QPoint(offX, 0));
         for (int k = 0; k < 9; ++k) {
             const int bw = 34 + (k % 3) * 14;
             const int x = int(std::fmod(k * 190.0 + t * 120.0, double(W + 200))) - 100;
             QColor c = QColor::fromHsv((k * 40 + hue) % 360, 205, 250, 185);
             p.fillRect(QRect(x, int(H * 0.22), bw, int(H * 0.76)), c);
         }
-        p.restore();
-        p.drawPixmap(0, 0, m_header);
-        p.setPen(QPen(QColor(255, 255, 255, 34), 1));
-        for (int x = 0; x < W; x += 96) p.drawLine(x, 0, x, H);
-        for (int y = 0; y < H; y += 96) p.drawLine(0, y, W, y);
         QFont f = p.font();
         f.setPixelSize(20);
         p.setFont(f);
@@ -124,6 +107,7 @@ protected:
         p.drawText(QRect(64, 120, W - 128, 32), Qt::AlignLeft | Qt::AlignVCenter,
                    QStringLiteral("t=%1s  tick=%2  WGR UI-4 实时 GPU Liquid Glass 隔离测试桌面")
                        .arg(t, 0, 'f', 2).arg(m_tick));
+        p.end();
     }
 
 private:
@@ -167,11 +151,44 @@ private:
         hp.drawText(QRect(62, 156, width() - 124, 30), Qt::AlignLeft | Qt::AlignVCenter,
                     QStringLiteral("动态光影渐变 + 滚动高反差棋盘 + 彩色竖条：验证真实 GPU 模糊、折射与实时更新"));
         hp.end();
+
+        // 一次性预渲染静态背景层（全分辨率）
+        m_base = QPixmap(width(), height());
+        m_base.fill(Qt::black);
+        QPainter bp(&m_base);
+        const int W = width(), H = height();
+        QLinearGradient g(0, 0, W, H);
+        g.setColorAt(0.0, QColor::fromHsv(200, 170, 150));
+        g.setColorAt(0.45, QColor::fromHsv(275, 150, 190));
+        g.setColorAt(1.0, QColor::fromHsv(25, 175, 200));
+        bp.fillRect(QRect(0, 0, W, H), g);
+        bp.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        bp.setCompositionMode(QPainter::CompositionMode_Plus);
+        for (int i = 0; i < 6; ++i) {
+            const double px = W * (0.12 + 0.16 * i);
+            const double py = H * (0.28 + 0.11 * (i % 3));
+            const double rad = 200.0 + 55.0 * (i % 3);
+            bp.setOpacity(0.75);
+            bp.drawPixmap(QRectF(px - rad, py - rad, rad * 2, rad * 2), m_spot, m_spot.rect());
+        }
+        bp.setOpacity(1.0);
+        bp.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        const QRect band(0, int(H * 0.18), W, H - int(H * 0.18));
+        bp.save();
+        bp.setClipRect(band);
+        bp.drawTiledPixmap(band, m_checker);
+        bp.restore();
+        bp.drawPixmap(0, 0, m_header);
+        bp.setPen(QPen(QColor(255, 255, 255, 34), 1));
+        for (int x = 0; x < W; x += 96) bp.drawLine(x, 0, x, H);
+        for (int y = 0; y < H; y += 96) bp.drawLine(0, y, W, y);
+        bp.end();
     }
 
     QTimer m_timer;
     QElapsedTimer m_clock;
     int m_tick = 0;
+    QPixmap m_base;
     QPixmap m_checker;
     QPixmap m_spot;
     QPixmap m_header;
@@ -319,25 +336,29 @@ bool Ui4SelfTest::locateComponents() {
     return true;
 }
 
-void Ui4SelfTest::setupBackdropWindow() {
+void Ui4SelfTest::setupBackdropWindow(bool useWindowDcTestHook) {
     if (m_bg) return;
     m_bg = new Ui4TestBackdrop;
     m_bg->show();
     m_bgHwnd = reinterpret_cast<HWND>(m_bg->winId());
     // 注意：QT_SCALE_FACTOR 下 QScreen::geometry() 是逻辑尺寸，直接用 SetWindowPos
-    // 会把原生测试背景缩到逻辑像素；这里按真实屏幕物理像素铺满隔离桌面。
+    // 会把原生测试背景缩到逻辑像素；这里按真实屏幕物理像素铺满屏幕。
     const int sw = GetSystemMetrics(SM_CXSCREEN);
     const int sh = GetSystemMetrics(SM_CYSCREEN);
-    SetWindowPos(m_bgHwnd, HWND_BOTTOM, 0, 0, sw, sh,
-                 SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    // UI-4.1：真实桌面可见测试时置顶铺满（候选工具栏/玻璃窗口随后显示并保持更上层）；
+    // 隐藏隔离桌面同样适用。Z 序断言只比较工具栏/玻璃/Overlay 三者相对顺序。
+    SetWindowPos(m_bgHwnd, HWND_TOPMOST, 0, 0, sw, sh,
+                 SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
     pump(200);
     RECT wr{};
     GetWindowRect(m_bgHwnd, &wr);
-    info(QStringLiteral("隔离测试背景窗口 hwnd=%1 rect=(%2,%3 %4x%5)")
+    info(QStringLiteral("测试背景窗口 hwnd=%1 rect=(%2,%3 %4x%5) sampling=%6")
              .arg(reinterpret_cast<quintptr>(m_bgHwnd), 0, 16).arg(wr.left).arg(wr.top)
-             .arg(wr.right - wr.left).arg(wr.bottom - wr.top));
-    // 仅隔离自测：显式把玻璃背景采样切到测试背景窗口 DC（生产默认保持屏幕 DC）
-    m_qt->setGlassTestBackdropWindow(m_bg->winId());
+             .arg(wr.right - wr.left).arg(wr.bottom - wr.top)
+             .arg(useWindowDcTestHook ? QStringLiteral("window-DC-test-hook")
+                                      : QStringLiteral("production-screen-DC")));
+    // 仅隔离自测/主流程：显式把玻璃背景采样切到测试背景窗口 DC（生产默认保持屏幕 DC）
+    m_qt->setGlassTestBackdropWindow(useWindowDcTestHook ? m_bg->winId() : WId(0));
 }
 
 void Ui4SelfTest::teardownBackdropWindow() {
@@ -575,6 +596,22 @@ QImage Ui4SelfTest::captureBgWindowPhysical() const {
                                                wr.bottom - wr.top));
 }
 
+// UI-4.1：独立屏幕 DC 抓取（GetDC(NULL)+BitBlt，生产同款路径），与窗口 DC 测试严格区分。
+QImage Ui4SelfTest::captureScreenPhysical(const QRect &physRect, bool *ok) const {
+    if (ok) *ok = false;
+    if (physRect.width() <= 0 || physRect.height() <= 0) return QImage();
+    BackdropSource src;
+    // 独立屏幕 DC 证据必须走纯 GDI GetDC(NULL)+BitBlt，不创建第二个 DXGI Desktop Duplication：
+    // 同一输出已有生产玻璃采样线程持有复制器时，自测临时 BackdropSource 再调用 DuplicateOutput
+    // 会返回 E_INVALIDARG（并产生告警/干扰生产采样）。setAllowDxgi(false) 仅用于自测截图辅助。
+    src.setAllowDxgi(false);
+    if (!src.ensureSize(physRect.width(), physRect.height())) return QImage();
+    QImage out;
+    const bool got = src.grab(physRect.topLeft(), out, nullptr);
+    if (ok) *ok = got;
+    return got ? out : QImage();
+}
+
 QImage Ui4SelfTest::compositeFrame(bool includeHandles) const {
     if (!m_qt || !m_view || !m_overlay) return QImage();
     QScreen *screen = QGuiApplication::primaryScreen();
@@ -592,6 +629,56 @@ QImage Ui4SelfTest::compositeFrame(bool includeHandles) const {
         p.drawImage(m_overlay->mapToGlobal(QPoint(0, 0)) - sg.topLeft(), ov);
     }
     // 真实 GPU 玻璃 framebuffer 位于 Overlay 之上、QML 内容窗口之下
+    if (m_qt->glassLive() && m_qt->glassWindow() && m_qt->glassWindow()->isVisible()) {
+        const QImage fb = m_qt->glassGrabFramebuffer();
+        if (!fb.isNull()) {
+            const QPoint gp = m_qt->glassWindow()->mapToGlobal(QPoint(0, 0)) - sg.topLeft();
+            p.drawImage(QRect(gp, m_qt->glassWindow()->size()), fb);
+        }
+    }
+    if (m_qt->isVisible() && m_view->isVisible()) {
+        QImage win(m_view->size(), QImage::Format_ARGB32_Premultiplied);
+        win.fill(Qt::transparent);
+        m_view->render(&win, QPoint(), QRegion(), QWidget::DrawChildren);
+        p.drawImage(m_qt->mapToGlobal(QPoint(0, 0)) - sg.topLeft(), win);
+    }
+    if (includeHandles) {
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+            if (w == m_qt || !w->isVisible()) continue;
+            if (w->width() == 20 && w->height() == 72) {
+                QImage hi(w->size(), QImage::Format_ARGB32_Premultiplied);
+                hi.fill(Qt::transparent);
+                w->render(&hi, QPoint(), QRegion(), QWidget::DrawChildren);
+                p.drawImage(w->mapToGlobal(QPoint(0, 0)) - sg.topLeft(), hi);
+            }
+        }
+    }
+    p.end();
+    return canvas;
+}
+
+// UI-4.1：真实桌面证据合成——背景直接取屏幕 DC 抓取（非窗口 DC），
+// 再叠加真实 GPU framebuffer、Overlay 与 QML 工具层，与 compositeFrame 分层口径一致。
+QImage Ui4SelfTest::compositeFromScreenCapture(bool includeHandles) const {
+    if (!m_qt || !m_view || !m_overlay) return QImage();
+    QScreen *screen = QGuiApplication::primaryScreen();
+    if (!screen) return QImage();
+    const QRect sg = screen->geometry();
+    const int sw = GetSystemMetrics(SM_CXSCREEN);
+    const int sh = GetSystemMetrics(SM_CYSCREEN);
+    QImage canvas(sg.size(), QImage::Format_ARGB32_Premultiplied);
+    canvas.fill(QColor("#20242C"));
+    QPainter p(&canvas);
+    bool screenOk = false;
+    const QImage bg = captureScreenPhysical(QRect(0, 0, sw, sh), &screenOk);
+    if (screenOk && !bg.isNull())
+        p.drawImage(QRect(QPoint(0, 0), canvas.size()), bg);
+    if (m_overlay->isVisible()) {
+        QImage ov(m_overlay->size(), QImage::Format_ARGB32_Premultiplied);
+        ov.fill(Qt::transparent);
+        m_overlay->render(&ov, QPoint(), QRegion(), QWidget::DrawChildren);
+        p.drawImage(m_overlay->mapToGlobal(QPoint(0, 0)) - sg.topLeft(), ov);
+    }
     if (m_qt->glassLive() && m_qt->glassWindow() && m_qt->glassWindow()->isVisible()) {
         const QImage fb = m_qt->glassGrabFramebuffer();
         if (!fb.isNull()) {
@@ -1001,11 +1088,11 @@ bool Ui4SelfTest::testAlphaAndBlur() {
     const QString csvPath = QDir(m_out).filePath(QStringLiteral("ui4_candidate_perf.csv"));
     QFile csv(csvPath);
     QStringList perfLines;
-    perfLines << QStringLiteral("tMs,fpsShown,paintMs,uploadMs,sampleCount,sampleOk,avgSampleMs,cpuPercent,workingSetMB,privateMB,handles,gdi,user");
+    perfLines << QStringLiteral("tMs,fpsShown,paintMs,uploadMs,sampleCount,sampleOk,avgSampleMs,cpuPercent,workingSetMB,privateMB,handles,gdi,user,blurMs,compositeMs,renderedFrames,uploadCount,blurRuns,blurReuses,fboRebuilds,changedCount,unchangedCount");
     QElapsedTimer pt;
     pt.start();
     double cpu0 = processCpuSeconds();
-    double fpsMin = 1e9, fpsMax = 0, fpsSum = 0, paintMax = 0, uploadMax = 0;
+    double fpsMin = 1e9, fpsMax = 0, fpsSum = 0, paintMax = 0, uploadMax = 0, blurMax = 0, compMax = 0;
     int nSamples = 0;
     while (pt.elapsed() < 2000) {
         const BackdropSource::Stats st = m_qt->glassWindow()->backdropStats();
@@ -1015,18 +1102,31 @@ bool Ui4SelfTest::testAlphaAndBlur() {
         const double fps = m_qt->glassWindow()->fps();
         const double paint = m_qt->glassWindow()->paintMsAvg();
         const double upload = m_qt->glassWindow()->uploadMsAvg();
-        fpsMin = qMin(fpsMin, fps); fpsMax = qMax(fpsMax, fps);
-        if (fps > 0.1) fpsSum += fps;
+        const double blur = m_qt->glassWindow()->blurMsAvg();
+        const double comp = m_qt->glassWindow()->compositeMsAvg();
+        if (fps > 0.1) {
+            fpsMin = qMin(fpsMin, fps); fpsMax = qMax(fpsMax, fps);
+            fpsSum += fps;
+        }
         paintMax = qMax(paintMax, paint);
         uploadMax = qMax(uploadMax, upload);
+        blurMax = qMax(blurMax, blur);
+        compMax = qMax(compMax, comp);
         ++nSamples;
-        perfLines << QStringLiteral("%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13")
+        perfLines << QStringLiteral("%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17,%18,%19,%20,%21,%22")
                          .arg(pt.elapsed()).arg(fps, 0, 'f', 2).arg(paint, 0, 'f', 3)
                          .arg(upload, 0, 'f', 3).arg(st.sampleCount).arg(st.lastOk ? 1 : 0)
                          .arg(st.avgSampleMs, 0, 'f', 2).arg(cpuPct, 0, 'f', 1)
                          .arg(ps.workingSet / 1048576.0, 0, 'f', 1)
                          .arg(ps.privateBytes / 1048576.0, 0, 'f', 1)
-                         .arg(ps.handles).arg(ps.gdi).arg(ps.user);
+                         .arg(ps.handles).arg(ps.gdi).arg(ps.user)
+                         .arg(blur, 0, 'f', 3).arg(comp, 0, 'f', 3)
+                         .arg(m_qt->glassWindow()->renderedFrames())
+                         .arg(m_qt->glassWindow()->uploadCount())
+                         .arg(m_qt->glassWindow()->blurRunCount())
+                         .arg(m_qt->glassWindow()->blurReuseCount())
+                         .arg(m_qt->glassWindow()->fboRebuildCount())
+                         .arg(st.changedCount).arg(st.unchangedCount);
         pump(100);
     }
     if (csv.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
@@ -1036,13 +1136,20 @@ bool Ui4SelfTest::testAlphaAndBlur() {
     const BackdropSource::Stats stEnd = m_qt->glassWindow()->backdropStats();
     const ProcStats psEnd = sampleStats();
     const double cpuAvg = (processCpuSeconds() - cpu0) / 2.0 * 100.0;
-    info(QStringLiteral("性能采样 %1 行：fpsShown min=%2 max=%3 avg=%4 | paintMs max=%5 uploadMs max=%6 | "
-                        "backdrop samples=%7 avgSampleMs=%8 | CPU≈%9% | WS=%10MB Private=%11MB "
-                        "handles=%12 GDI=%13 USER=%14")
+    info(QStringLiteral("性能采样 %1 行：fpsShown min=%2 max=%3 avg=%4 | paintMs max=%5 uploadMs max=%6 blurMs max=%7 compositeMs max=%8 | "
+                        "backdrop samples=%9 avgSampleMs=%10 changed=%11 unchanged=%12 | frames=%13 uploads=%14 blurRuns=%15 blurReuses=%16 fboRebuilds=%17 | CPU≈%18% | WS=%19MB Private=%20MB "
+                        "handles=%21 GDI=%22 USER=%23")
              .arg(nSamples).arg(fpsMin, 0, 'f', 2).arg(fpsMax, 0, 'f', 2)
              .arg(nSamples > 0 ? fpsSum / nSamples : 0.0, 0, 'f', 2)
              .arg(paintMax, 0, 'f', 3).arg(uploadMax, 0, 'f', 3)
+             .arg(blurMax, 0, 'f', 3).arg(compMax, 0, 'f', 3)
              .arg(stEnd.sampleCount).arg(stEnd.avgSampleMs, 0, 'f', 2)
+             .arg(stEnd.changedCount).arg(stEnd.unchangedCount)
+             .arg(m_qt->glassWindow()->renderedFrames())
+             .arg(m_qt->glassWindow()->uploadCount())
+             .arg(m_qt->glassWindow()->blurRunCount())
+             .arg(m_qt->glassWindow()->blurReuseCount())
+             .arg(m_qt->glassWindow()->fboRebuildCount())
              .arg(cpuAvg, 0, 'f', 1).arg(psEnd.workingSet / 1048576.0, 0, 'f', 1)
              .arg(psEnd.privateBytes / 1048576.0, 0, 'f', 1)
              .arg(psEnd.handles).arg(psEnd.gdi).arg(psEnd.user));
@@ -1055,6 +1162,13 @@ bool Ui4SelfTest::testAlphaAndBlur() {
     m_summary[QStringLiteral("perf_fps_max")] = fpsMax;
     m_summary[QStringLiteral("perf_paint_ms_max")] = paintMax;
     m_summary[QStringLiteral("perf_upload_ms_max")] = uploadMax;
+    m_summary[QStringLiteral("perf_blur_ms_max")] = blurMax;
+    m_summary[QStringLiteral("perf_composite_ms_max")] = compMax;
+    m_summary[QStringLiteral("perf_blur_runs")] = static_cast<qint64>(m_qt->glassWindow()->blurRunCount());
+    m_summary[QStringLiteral("perf_blur_reuses")] = static_cast<qint64>(m_qt->glassWindow()->blurReuseCount());
+    m_summary[QStringLiteral("perf_fbo_rebuilds")] = static_cast<qint64>(m_qt->glassWindow()->fboRebuildCount());
+    m_summary[QStringLiteral("perf_changed")] = static_cast<qint64>(stEnd.changedCount);
+    m_summary[QStringLiteral("perf_unchanged")] = static_cast<qint64>(stEnd.unchangedCount);
     m_summary[QStringLiteral("perf_cpu_pct")] = cpuAvg;
     m_summary[QStringLiteral("perf_ws_mb")] = psEnd.workingSet / 1048576.0;
     m_summary[QStringLiteral("perf_private_mb")] = psEnd.privateBytes / 1048576.0;
@@ -1330,6 +1444,16 @@ bool Ui4SelfTest::testAnimationAndCollapse() {
     }
     waitUntil([this] { return m_qt->isCollapsed() && !m_qt->isVisible(); }, 900);
     pump(160);
+    // UI-4.1 观测（不改变 69 项判定）：收起隐藏后 GUI 定时器停止、捕获线程进入条件变量等待
+    if (m_qt->glassWindow()) {
+        const quint64 f0 = m_qt->glassWindow()->renderedFrames();
+        const quint64 s0 = m_qt->glassWindow()->backdropStats().sampleCount;
+        pump(450);
+        const quint64 f1 = m_qt->glassWindow()->renderedFrames();
+        const quint64 s1 = m_qt->glassWindow()->backdropStats().sampleCount;
+        info(QStringLiteral("收起隐藏 450ms 观测：renderedFrames %1→%2，backdrop sampleCount %3→%4（应保持不变）")
+                 .arg(f0).arg(f1).arg(s0).arg(s1));
+    }
     rec(sawMid && qAbs(midTbOp - midGlassOp) < 0.06
             && (midTbPos - midGlassPos).manhattanLength() <= 3,
         QStringLiteral("收起动效中玻璃窗口透明度/位置逐帧同步（无突变、无黑块）"),
@@ -1564,6 +1688,188 @@ void Ui4SelfTest::runFallbackFlow() {
     QTimer::singleShot(60, this, [] { QCoreApplication::quit(); });
 }
 
+// ======================= UI-4.1 真实桌面屏幕 DC 路径验证 =======================
+// 与 main 流程严格区分：不调用 setGlassTestBackdropWindow（captureWindow == nullptr），
+// 由 GlassBackdropWindow/BackdropSource 走生产路径 GetDC(NULL)+BitBlt 捕获真实桌面。
+void Ui4SelfTest::runRealCaptureFlow() {
+    info(QStringLiteral("UI-4.1 真实桌面屏幕 DC（生产采样路径）独立验证：不设置测试窗口 DC 钩子"));
+    if (!locateComponents()) { failAndQuit(QStringLiteral("组件缺失")); return; }
+    if (!testStartup()) { failAndQuit(QStringLiteral("启动阶段失败")); return; }
+    // 测试图案窗口置顶铺满真实桌面；候选工具栏/玻璃窗口在其上方显示。
+    // 关键：useWindowDcTestHook=false → m_testCaptureHwnd=0 → GlassBackdropWindow::captureWindow()==nullptr。
+    setupBackdropWindow(false);
+    int ms = -1;
+    const bool expanded = expandWithGlassLatency(ms);
+    GlassBackdropWindow *gw = m_qt->glassWindow();
+    rec(expanded && m_qt->glassLive() && m_bridge->glassBackend() == QLatin1String("gpu") && gw,
+        QStringLiteral("真实桌面：未使用窗口 DC 测试钩子，GPU 玻璃自动预热并激活"),
+        QStringLiteral("latencyMs=%1 live=%2 backend=%3 gl=%4")
+            .arg(ms).arg(m_qt->glassLive()).arg(m_bridge->glassBackend()).arg(m_qt->glassGlInfo()));
+    if (!gw || !m_qt->glassLive()) {
+        failAndQuit(QStringLiteral("真实桌面屏幕 DC 路径未能激活 GPU 玻璃"));
+        return;
+    }
+    rec(gw->captureWindow() == nullptr,
+        QStringLiteral("生产屏幕 DC 路径确认：captureWindow == nullptr（未设置测试窗口 DC）"),
+        QStringLiteral("captureWindow=%1 testBackdropHookHwnd=%2")
+            .arg(reinterpret_cast<quintptr>(gw->captureWindow()), 0, 16)
+            .arg(reinterpret_cast<quintptr>(m_bgHwnd), 0, 16));
+    const bool sampled = waitUntil([gw] {
+        const BackdropSource::Stats s = gw->backdropStats();
+        return s.sampleCount >= 5 && s.lastOk && !s.windowCapture;
+    }, 3500, 30);
+    const BackdropSource::Stats st0 = gw->backdropStats();
+    rec(sampled && st0.lastOk && !st0.windowCapture && st0.sampleCount >= 5,
+        QStringLiteral("真实桌面屏幕捕获路径采样持续成功（生产路径，非窗口 DC）"),
+        QStringLiteral("sampleCount=%1 lastOk=%2 windowCapture=%3 dxgi=%4 backend=%5 avgSampleMs=%6 lastError=%7")
+            .arg(st0.sampleCount).arg(st0.lastOk).arg(st0.windowCapture)
+            .arg(st0.dxgiDuplication).arg(st0.backend.isEmpty() ? QStringLiteral("-") : st0.backend)
+            .arg(st0.avgSampleMs, 0, 'f', 3).arg(st0.lastError.isEmpty() ? QStringLiteral("-") : st0.lastError));
+    saveImage(captureScreenPhysical(QRect(0, 0, GetSystemMetrics(SM_CXSCREEN),
+                                          GetSystemMetrics(SM_CYSCREEN))),
+              QStringLiteral("realcap_probe_screen.png"));
+    pump(1300);   // 等 1s FPS 统计窗口刷新到稳态
+
+    RECT gwr{};
+    GetWindowRect(reinterpret_cast<HWND>(gw->winId()), &gwr);
+    const QRect gPhys(gwr.left, gwr.top, gwr.right - gwr.left, gwr.bottom - gwr.top);
+    const QImage fb = m_qt->glassGrabFramebuffer();
+    const QVector<GlassRegionLogical> rs = m_qt->glassRegions();
+    if (fb.isNull() || rs.isEmpty()) {
+        rec(false, QStringLiteral("真实桌面玻璃 framebuffer 或区域为空"));
+        failAndQuit(QStringLiteral("真实桌面 framebuffer 抓取失败"));
+        return;
+    }
+    const GlassRegionLogical reg = rs.first();
+    const double sx = double(fb.width()) / double(m_qt->width());
+    const double sy = double(fb.height()) / double(m_qt->height());
+    const QRect regPx(int(reg.rect.x() * sx), int(reg.rect.y() * sy),
+                      int(reg.rect.width() * sx), int(reg.rect.height() * sy));
+    const QRect inner = regPx.adjusted(10, 10, -10, -10);
+    bool rawOk = false;
+    const QImage rawCrop = captureScreenPhysical(gPhys, &rawOk);
+    const double rawEdge = rawOk ? edgeEnergyRegion(rawCrop, inner) : -1.0;
+    const double glassEdge = edgeEnergyRegion(fb, inner);
+    const double ratio = (rawEdge > 0.001) ? glassEdge / rawEdge : -1.0;
+    rec(rawOk && rawEdge > 2.0 && glassEdge < rawEdge * 0.9,
+        QStringLiteral("真实屏幕 DC 抓取的背景清晰，GPU 玻璃 framebuffer 边缘能量显著降低（非窗口 DC、非自捕获）"),
+        QStringLiteral("rawEdge=%1 glassEdge=%2 ratio=%3 rawCaptureOk=%4 glassPhys=%5,%6 %7x%8")
+            .arg(rawEdge, 0, 'f', 3).arg(glassEdge, 0, 'f', 3).arg(ratio, 0, 'f', 3)
+            .arg(rawOk).arg(gPhys.x()).arg(gPhys.y()).arg(gPhys.width()).arg(gPhys.height()));
+    saveImage(rawCrop, QStringLiteral("realcap_underlay_raw.png"));
+    saveImage(fb, QStringLiteral("realcap_fb_dark.png"));
+    bool fullOk = false;
+    const QImage fullScreen = captureScreenPhysical(
+        QRect(0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)), &fullOk);
+    if (fullOk)
+        saveImage(fullScreen, QStringLiteral("realcap_screen_dc_full.png"));
+    const QImage comp = compositeFromScreenCapture(true);
+    const bool compSaved = saveImage(comp, QStringLiteral("realcap_desktop_composite.png"));
+    rec(compSaved && comp.width() == GetSystemMetrics(SM_CXSCREEN),
+        QStringLiteral("真实桌面屏幕捕获合成截图已保存（屏幕 DC 背景 + 真实 framebuffer + Overlay + QML）"),
+        QStringLiteral("size=%1x%2 fullScreenDcOk=%3").arg(comp.width()).arg(comp.height()).arg(fullOk));
+
+    // 背景持续动画（Ui4TestBackdrop 30fps）→ 屏幕 DC 采样驱动 framebuffer 实时更新
+    const BackdropSource::Stats dt0 = gw->backdropStats();
+    QElapsedTimer dyn;
+    dyn.start();
+    while (dyn.elapsed() < 900) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        QThread::msleep(5);
+    }
+    const QImage fb2 = m_qt->glassGrabFramebuffer();
+    const BackdropSource::Stats dt1 = gw->backdropStats();
+    const double dynDiff = fb2.isNull() ? -1.0 : meanAbsDiffRegion(fb, fb2, inner);
+    rec(dynDiff > 2.0 && dt1.changedCount > dt0.changedCount
+            && dt1.sampleCount >= dt0.sampleCount + 5 && dt1.lastOk && !dt1.windowCapture,
+        QStringLiteral("真实桌面屏幕 DC 路径：桌面背景变化驱动玻璃 framebuffer 实时更新"),
+        QStringLiteral("meanAbsDiff=%1 changed=%2→%3 sampleCount=%4→%5 windowCapture=%6")
+            .arg(dynDiff, 0, 'f', 2).arg(dt0.changedCount).arg(dt1.changedCount)
+            .arg(dt0.sampleCount).arg(dt1.sampleCount).arg(dt1.windowCapture));
+
+    // 真实屏幕路径 6s 稳定性与阶段耗时采样
+    // 截图保存（1920x1080 PNG 压缩）与动态抓帧都在 GUI 线程执行，会让当前 1s FPS 统计窗口
+    // 瞬时偏低；先等待 1.3s 让统计窗口回到稳态再开始正式 6s 采样。正式窗口内所有样本原样记录，不做过滤。
+    pump(1300);
+    const QString csvPath = QDir(m_out).filePath(QStringLiteral("realcap_perf.csv"));
+    QFile csv(csvPath);
+    if (csv.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        QTextStream ts(&csv);
+        ts << "tMs,fps,paintMs,uploadMs,blurMs,compositeMs,sampleMs,avgSampleMs,changedCount,unchangedCount,"
+              "renderedFrames,uploads,blurRuns,blurReuses,fboRebuilds,cpuPercent,workingSetMB,windowCapture\n";
+        QElapsedTimer pt;
+        pt.start();
+        double cpu0 = processCpuSeconds();
+        const double ws0 = sampleStats().workingSet / 1048576.0;
+        double fpsMin = 1e9, fpsMax = 0, fpsSum = 0, paintMax = 0, uploadMax = 0, blurMax = 0, compMax = 0;
+        int n = 0;
+        while (pt.elapsed() < 6000) {
+            const BackdropSource::Stats st = gw->backdropStats();
+            const ProcStats ps = sampleStats();
+            const double cpu = processCpuSeconds();
+            const double cpuPct = pt.elapsed() > 0 ? (cpu - cpu0) / (pt.elapsed() / 1000.0) * 100.0 : 0.0;
+            const double fps = gw->fps();
+            if (fps > 0.1) {
+                fpsMin = qMin(fpsMin, fps); fpsMax = qMax(fpsMax, fps); fpsSum += fps; ++n;
+            }
+            const double paint = gw->paintMsAvg();
+            const double upload = gw->uploadMsAvg();
+            const double blur = gw->blurMsAvg();
+            const double cmp = gw->compositeMsAvg();
+            paintMax = qMax(paintMax, paint); uploadMax = qMax(uploadMax, upload);
+            blurMax = qMax(blurMax, blur); compMax = qMax(compMax, cmp);
+            ts << QStringLiteral("%1,%2,%3,%4,%5,%6,%7,%8,%9,%10,%11,%12,%13,%14,%15,%16,%17,%18\n")
+                      .arg(pt.elapsed()).arg(fps, 0, 'f', 2).arg(paint, 0, 'f', 3)
+                      .arg(upload, 0, 'f', 3).arg(blur, 0, 'f', 3).arg(cmp, 0, 'f', 3)
+                      .arg(st.lastSampleMs, 0, 'f', 3).arg(st.avgSampleMs, 0, 'f', 3)
+                      .arg(st.changedCount).arg(st.unchangedCount)
+                      .arg(gw->renderedFrames()).arg(gw->uploadCount())
+                      .arg(gw->blurRunCount()).arg(gw->blurReuseCount()).arg(gw->fboRebuildCount())
+                      .arg(cpuPct, 0, 'f', 1).arg(ps.workingSet / 1048576.0, 0, 'f', 1)
+                      .arg(st.windowCapture ? 1 : 0);
+            ts.flush();
+            QElapsedTimer step;
+            step.start();
+            while (step.elapsed() < 200) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+                QThread::msleep(3);
+            }
+        }
+        const BackdropSource::Stats stEnd = gw->backdropStats();
+        const ProcStats psEnd = sampleStats();
+        const double wsEnd = psEnd.workingSet / 1048576.0;
+        info(QStringLiteral("真实屏幕捕获路径 6s 采样：fps min=%1 max=%2 avg=%3 | paintMax=%4 uploadMax=%5 blurMax=%6 compositeMax=%7 | "
+                            "samples=%8 avgSampleMs=%9 changed=%10 unchanged=%11 | frames=%12 uploads=%13 blurRuns=%14 blurReuses=%15 fboRebuilds=%16 | "
+                            "WS %17→%18MB | windowCapture=%19 dxgi=%20 backend=%21")
+                 .arg(n > 0 ? fpsMin : 0.0, 0, 'f', 2).arg(fpsMax, 0, 'f', 2)
+                 .arg(n > 0 ? fpsSum / n : 0.0, 0, 'f', 2)
+                 .arg(paintMax, 0, 'f', 3).arg(uploadMax, 0, 'f', 3)
+                 .arg(blurMax, 0, 'f', 3).arg(compMax, 0, 'f', 3)
+                 .arg(stEnd.sampleCount).arg(stEnd.avgSampleMs, 0, 'f', 2)
+                 .arg(stEnd.changedCount).arg(stEnd.unchangedCount)
+                 .arg(gw->renderedFrames()).arg(gw->uploadCount())
+                 .arg(gw->blurRunCount()).arg(gw->blurReuseCount()).arg(gw->fboRebuildCount())
+                 .arg(ws0, 0, 'f', 1).arg(wsEnd, 0, 'f', 1).arg(stEnd.windowCapture)
+                 .arg(stEnd.dxgiDuplication).arg(stEnd.backend.isEmpty() ? QStringLiteral("-") : stEnd.backend));
+        rec(n > 0 && fpsMin > 10.0 && fpsSum / qMax(1, n) >= 20.0 && !stEnd.windowCapture
+                && stEnd.lastOk && gw->captureWindow() == nullptr,
+            QStringLiteral("真实桌面屏幕捕获路径 6s 稳定性/性能达标（持续屏幕捕获、fps/min、无窗口 DC 钩子）"),
+            QStringLiteral("fpsMin=%1 fpsAvg=%2 paintMax=%3 uploadMax=%4 blurMax=%5 compMax=%6 WSΔ=%7MB")
+                .arg(n > 0 ? fpsMin : 0.0, 0, 'f', 2)
+                .arg(n > 0 ? fpsSum / n : 0.0, 0, 'f', 2)
+                .arg(paintMax, 0, 'f', 3).arg(uploadMax, 0, 'f', 3)
+                .arg(blurMax, 0, 'f', 3).arg(compMax, 0, 'f', 3)
+                .arg(wsEnd - ws0, 0, 'f', 1));
+    }
+    m_qt->setGlassMode(QStringLiteral("off"));
+    pump(180);
+    teardownBackdropWindow();
+    info(QStringLiteral("真实桌面屏幕 DC 流程完成：PASS=%1 FAIL=%2").arg(m_pass).arg(m_fail));
+    m_running = false;
+    finalizeReport();
+    QTimer::singleShot(60, this, [] { QCoreApplication::quit(); });
+}
+
 void Ui4SelfTest::start() {
     if (m_running) return;
     m_running = true;
@@ -1574,6 +1880,7 @@ void Ui4SelfTest::start() {
     writeLine(QStringLiteral("EXE: %1").arg(QCoreApplication::applicationFilePath()));
     writeLine(QStringLiteral("TIME: %1").arg(QDateTime::currentDateTime().toString(Qt::ISODate)));
     if (m_mode == QLatin1String("main")) runMainFlow();
+    else if (m_mode == QLatin1String("realcap")) runRealCaptureFlow();
     else runFallbackFlow();
 }
 
@@ -1671,9 +1978,15 @@ void Ui4SelfTest::finalizeReport() {
         ts << "- 时间: " << QDateTime::currentDateTime().toString(Qt::ISODate) << "\n";
         ts << "- EXE: " << QCoreApplication::applicationFilePath() << "\n";
         ts << "- 结果: PASS=" << m_pass << " FAIL=" << m_fail << "\n";
-        ts << "- 说明: 在隐藏隔离桌面内运行；背景采样为仅自测使用的窗口 DC 路径，"
-              "生产代码默认仍为屏幕 DC（GetDC(NULL)+BitBlt）。隐藏桌面无 DWM 合成输出，"
-              "截图/录屏帧由候选进程真实渲染的 Overlay + GPU Glass framebuffer + QML 视图合成。\n\n";
+        if (m_mode == QLatin1String("realcap")) {
+            ts << "- 说明: 在真实桌面可见会话运行；背景采样走生产屏幕路径（优先 DXGI Desktop Duplication，"
+                  "失败回退 GDI GetDC(NULL)+BitBlt），captureWindow==nullptr；独立屏幕 DC 验证图由 "
+                  "captureScreenPhysical() 纯 GDI GetDC(NULL)+BitBlt 抓取。\n\n";
+        } else {
+            ts << "- 说明: 在隐藏隔离桌面内运行；背景采样为仅自测使用的窗口 DC 路径，"
+                  "生产代码默认仍为屏幕捕获路径（DXGI 优先，回退 GetDC(NULL)+BitBlt）。隐藏桌面无 DWM 合成输出，"
+                  "截图/录屏帧由候选进程真实渲染的 Overlay + GPU Glass framebuffer + QML 视图合成。\n\n";
+        }
         ts << "## 断言日志\n\n```\n" << m_report.join('\n') << "\n```\n";
     }
     info(QStringLiteral("最终结果：PASS=%1 FAIL=%2").arg(m_pass).arg(m_fail));

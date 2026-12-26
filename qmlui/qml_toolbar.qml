@@ -151,7 +151,7 @@ Item {
                 id: prevPage
                 text: "◀"
                 font { family: WgrTheme.fontFamily; pixelSize: 13 }
-                color: prevHit.containsMouse ? WgrTheme.t.accent : WgrTheme.t.textDim
+                color: prevHit.containsMouse ? WgrTheme.t.accentInk : WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
                 Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
                 MouseArea {
@@ -179,7 +179,7 @@ Item {
                 id: nextPage
                 text: "▶"
                 font { family: WgrTheme.fontFamily; pixelSize: 13 }
-                color: nextHit.containsMouse ? WgrTheme.t.accent : WgrTheme.t.textDim
+                color: nextHit.containsMouse ? WgrTheme.t.accentInk : WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
                 Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
                 MouseArea {

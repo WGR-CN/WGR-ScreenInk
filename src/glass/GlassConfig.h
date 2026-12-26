@@ -38,6 +38,8 @@ struct GlassConfig {
     bool  enabled = true;           // false 时 render() 不画（宿主回退 QSS 外观用）
 
     // UI-4 现代主题预设：深色偏暗蓝薄雾、浅色偏白雾，保证真实模糊在两套主题下都有层次
+    // UI-4.1：提高中心区域 tint 遮盖度（配合 composite 的局部遮罩），在保留通透边缘的同时
+    // 提升复杂高对比背景上的文字可读性；模糊半径/降采样/采样步数保持不变。
     static GlassConfig modernDark() {
         GlassConfig c;
         c.blurRadius = 28.0f;
@@ -46,10 +48,10 @@ struct GlassConfig {
         c.refraction = 0.22f;
         c.refractionWidth = 20.0f;
         c.dispersion = 0.8f;
-        c.tintR = 0.094f;
-        c.tintG = 0.110f;
-        c.tintB = 0.129f;
-        c.tintA = 0.46f;
+        c.tintR = 0.055f;
+        c.tintG = 0.068f;
+        c.tintB = 0.088f;
+        c.tintA = 0.70f;
         c.saturation = 1.20f;
         c.brightness = 0.92f;
         c.cornerRadius = 18.0f;
@@ -70,10 +72,10 @@ struct GlassConfig {
         c.refraction = 0.18f;
         c.refractionWidth = 18.0f;
         c.dispersion = 0.6f;
-        c.tintR = 1.0f;
-        c.tintG = 1.0f;
+        c.tintR = 0.985f;
+        c.tintG = 0.992f;
         c.tintB = 1.0f;
-        c.tintA = 0.44f;
+        c.tintA = 0.76f;
         c.saturation = 1.08f;
         c.brightness = 1.04f;
         c.cornerRadius = 18.0f;

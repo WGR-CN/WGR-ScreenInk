@@ -44,7 +44,7 @@ QtObject {
     readonly property QtObject lightT: QtObject {
         readonly property color bg: "#F4F6F8"
         readonly property color surface: "#FFFFFF"
-        readonly property color glassTint: Qt.rgba(1, 1, 1, 0.66)
+        readonly property color glassTint: Qt.rgba(1, 1, 1, 0.76)
         readonly property color glassSheenTop: Qt.rgba(1, 1, 1, 0.46)
         readonly property color glassSheenMid: Qt.rgba(1, 1, 1, 0.0)
         readonly property color glassShadeBottom: Qt.rgba(0.06, 0.09, 0.13, 0.07)
@@ -55,15 +55,16 @@ QtObject {
         readonly property color glassShadow: Qt.rgba(0.06, 0.09, 0.13, 0.26)
         readonly property color glassShadowSoft: Qt.rgba(0.06, 0.09, 0.13, 0.12)
         readonly property color glassAccentAura: Qt.rgba(14 / 255, 156 / 255, 148 / 255, 0.10)
-        readonly property color groupFill: Qt.rgba(0.06, 0.09, 0.13, 0.032)
+        readonly property color groupFill: Qt.rgba(1, 1, 1, 0.34)
         readonly property color groupBorder: Qt.rgba(1, 1, 1, 0.55)
-        readonly property color surfaceInset: Qt.rgba(0.06, 0.09, 0.13, 0.04)
-        readonly property color surfaceRaised: Qt.rgba(1, 1, 1, 0.78)
+        readonly property color surfaceInset: Qt.rgba(1, 1, 1, 0.55)
+        readonly property color surfaceRaised: Qt.rgba(1, 1, 1, 0.82)
         readonly property color text: "#1A1D21"
-        readonly property color textDim: "#5C6470"
+        readonly property color textDim: "#434B55"
         readonly property color textFaint: Qt.rgba(26 / 255, 29 / 255, 33 / 255, 0.42)
         readonly property color stroke: "#E3E7EB"
         readonly property color accent: "#0E9C94"
+        readonly property color accentInk: "#06524E"
         readonly property color accentSoft: Qt.rgba(14, 156, 148, 0.14)
         readonly property color accentBorder: Qt.rgba(14 / 255, 156 / 255, 148 / 255, 0.36)
         readonly property color accentHalo: Qt.rgba(14 / 255, 156 / 255, 148 / 255, 0.20)
@@ -82,7 +83,7 @@ QtObject {
     readonly property QtObject darkT: QtObject {
         readonly property color bg: "#121417"
         readonly property color surface: "#1B1F24"
-        readonly property color glassTint: Qt.rgba(0.094, 0.11, 0.129, 0.72)
+        readonly property color glassTint: Qt.rgba(0.055, 0.068, 0.088, 0.70)
         readonly property color glassSheenTop: Qt.rgba(1, 1, 1, 0.13)
         readonly property color glassSheenMid: Qt.rgba(1, 1, 1, 0.0)
         readonly property color glassShadeBottom: Qt.rgba(0, 0, 0, 0.30)
@@ -93,15 +94,17 @@ QtObject {
         readonly property color glassShadow: Qt.rgba(0, 0, 0, 0.50)
         readonly property color glassShadowSoft: Qt.rgba(0, 0, 0, 0.30)
         readonly property color glassAccentAura: Qt.rgba(45 / 255, 212 / 255, 200 / 255, 0.13)
-        readonly property color groupFill: Qt.rgba(1, 1, 1, 0.04)
+        readonly property color groupFill: Qt.rgba(0.02, 0.03, 0.045, 0.45)
         readonly property color groupBorder: Qt.rgba(1, 1, 1, 0.075)
-        readonly property color surfaceInset: Qt.rgba(1, 1, 1, 0.05)
-        readonly property color surfaceRaised: Qt.rgba(1, 1, 1, 0.065)
+        readonly property color surfaceInset: Qt.rgba(0.02, 0.03, 0.045, 0.55)
+        readonly property color surfaceRaised: Qt.rgba(0.025, 0.035, 0.05, 0.62)
         readonly property color text: "#E9EDF1"
-        readonly property color textDim: "#8B95A1"
+        // UI-4.1 可读性：次级文字提亮（#B6C0CC），配合卡片/胶囊局部深色遮罩
+        readonly property color textDim: "#B6C0CC"
         readonly property color textFaint: Qt.rgba(233 / 255, 237 / 255, 241 / 255, 0.40)
         readonly property color stroke: "#2A3138"
         readonly property color accent: "#2DD4C8"
+        readonly property color accentInk: "#2DD4C8"
         readonly property color accentSoft: Qt.rgba(45, 212, 200, 0.16)
         readonly property color accentBorder: Qt.rgba(45 / 255, 212 / 255, 200 / 255, 0.44)
         readonly property color accentHalo: Qt.rgba(45 / 255, 212 / 255, 200 / 255, 0.24)

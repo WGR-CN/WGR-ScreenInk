@@ -20,4 +20,4 @@ HEADERS += $$PWD/../../src/glass/GlassConfig.h \
     $$PWD/../../src/glass/BackdropSource.h \
     $$PWD/../../src/glass/GlassBackdropWindow.h
 RESOURCES += $$PWD/../../src/glass/glass_shaders.qrc
-LIBS += -lgdi32 -luser32 -lpsapi -lwinmm
+LIBS += -lgdi32 -luser32 -lpsapi -lwinmm -ld3d11 -ldxgi

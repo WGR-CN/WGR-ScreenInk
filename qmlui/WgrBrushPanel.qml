@@ -98,7 +98,7 @@ WgrGlassPanel {
                             anchors.horizontalCenter: parent.horizontalCenter
                             name: modelData.icon
                             active: activeMode
-                            color: activeMode ? WgrTheme.t.accent : WgrTheme.t.textDim
+                            color: activeMode ? WgrTheme.t.accentInk : WgrTheme.t.textDim
                             scale: 0.92
                         }
                         Text {
@@ -109,7 +109,7 @@ WgrGlassPanel {
                                 pixelSize: 11
                                 weight: activeMode ? Font.DemiBold : Font.Normal
                             }
-                            color: activeMode ? WgrTheme.t.accent : WgrTheme.t.textDim
+                            color: activeMode ? WgrTheme.t.accentInk : WgrTheme.t.textDim
                         }
                     }
                     // active corner pip

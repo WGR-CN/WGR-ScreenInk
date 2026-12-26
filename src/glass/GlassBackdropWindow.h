@@ -27,8 +27,10 @@
 #endif
 #include <windows.h>
 #include <atomic>
+#include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <QElapsedTimer>
 #include <QOpenGLWidget>
 #include <QTimer>
 #include <QString>
@@ -43,6 +45,9 @@ struct GlassRegionLogical {
     QRectF rect;
     qreal radius = 18.0;
     qreal opacity = 1.0;
+    bool operator==(const GlassRegionLogical &o) const {
+        return rect == o.rect && radius == o.radius && opacity == o.opacity;
+    }
 };
 
 class GlassBackdropWindow : public QOpenGLWidget {
@@ -65,16 +70,26 @@ public:
     // Aligned 模式：内容矩形相对目标窗口左上角（逻辑像素），随目标 resize 更新
     void setFollowContentRect(const QRect &contentLogical);
     HWND followTarget() const { return m_hwndBelow; }
-    HWND nativeHwnd() const { return m_hwndSelf; }   // 宿主做 Z 序联动 / WDA 探测用
+    HWND nativeHwnd() const { return m_hwndSelf.load(); }   // 宿主做 Z 序联动 / WDA 探测用
     void reassertFollow();                 // 强制下一帧重新断言位置与 Z 序（层级看门狗联动）
     void alignToTargetNow();               // 立即按当前跟随模式对齐位置与 Z 序（宿主窗口动效逐帧同步用）
     void setCaptureExcluded(bool on);      // WDA_EXCLUDEFROMCAPTURE 开关（探测/截图验证用）
     bool captureExcluded() const { return m_captureExcluded; }
     GlassRenderer &renderer() { return m_renderer; }
     BackdropSource::Stats backdropStats() const;   // 采样统计快照（互斥拷贝）
-    double fps() const { return m_fpsShown; }
-    double uploadMsAvg() const { return m_uploadMsAvg; }   // GUI 线程每帧上传耗时（阻塞部分）
-    double paintMsAvg() const { return m_paintMsAvg; }     // GUI 线程每帧渲染耗时
+    double fps() const { return m_fpsShown; }              // 实际 paintGL 完成帧率（1s 窗口）
+    // UI-4.1 分阶段耗时（渲染器实测）与缓存/渲染计数
+    double uploadMsAvg() const { return m_renderer.uploadMsAvg(); }
+    double blurMsAvg() const { return m_renderer.blurMsAvg(); }
+    double compositeMsAvg() const { return m_renderer.compositeMsAvg(); }
+    double setBackgroundMsAvg() const { return m_setBgMsAvg; }
+    double paintMsAvg() const { return m_paintMsAvg; }     // GUI 线程 paintGL CPU 提交耗时
+    quint64 renderedFrames() const { return m_renderedFrames; }
+    quint64 uploadCount() const { return m_renderer.uploadCount(); }
+    quint64 blurRunCount() const { return m_renderer.blurRunCount(); }
+    quint64 blurReuseCount() const { return m_renderer.blurReuseCount(); }
+    quint64 compositeRunCount() const { return m_renderer.compositeRunCount(); }
+    quint64 fboRebuildCount() const { return m_renderer.fboRebuildCount(); }
     bool glOk() const { return m_glOk; }
     const QString &glInfo() const { return m_glInfo; }
 
@@ -102,17 +117,20 @@ protected:
     void paintGL() override;
     void resizeEvent(QResizeEvent *e) override;
     void showEvent(QShowEvent *e) override;
+    void hideEvent(QHideEvent *e) override;
     bool event(QEvent *e) override;
 
 private:
     void applyNativeFlags();
     void sampleFrame();
+    void onCaptureReady();        // 捕获线程新帧到达 → GUI 立即消费并呈现（与 BitBlt 错峰）
+    void scheduleNextTick();
     void syncFollowAndZOrder();
     void captureLoop();            // 工作线程主体：BitBlt 连续采样，不触碰任何 GL
 
     GlassRenderer m_renderer;
     QTimer m_timer;
-    HWND m_hwndSelf = nullptr;
+    std::atomic<HWND> m_hwndSelf{nullptr};
     HWND m_hwndBelow = nullptr;
     FollowMode m_followMode = FollowMode::BelowWithGap;
     QRect m_followContent;                 // Aligned：内容矩形（相对目标窗口左上，逻辑 px）
@@ -126,11 +144,18 @@ private:
     bool m_useRegions = false;
     std::atomic<HWND> m_captureWindow{nullptr};
     int m_fps = 30;
-    quint64 m_frameCount = 0;      // 统计窗口内帧数
+    bool m_running = false;        // start()..stop() 生命周期（隐藏只暂停，不退出）
+    bool m_needsRender = false;    // 由区域/主题/新帧/曝光触发的脏标记
+    quint64 m_frameCount = 0;      // 统计窗口内实际 paintGL 帧数
+    quint64 m_renderedFrames = 0;  // 累计实际 paintGL 帧数
     qint64 m_lastStatsMs = 0;      // 上次统计上报时刻
     double m_fpsShown = 0.0;
-    double m_uploadMsAvg = 0.0;    // GUI 线程纹理上传+格式转换耗时（指数滑动）
+    double m_setBgMsAvg = 0.0;     // GUI 线程 setBackgroundTexture 提交耗时
     double m_paintMsAvg = 0.0;     // GUI 线程 paintGL 耗时（指数滑动）
+    QElapsedTimer m_tickClock;
+    std::atomic<bool> m_visibleCapture{false};
+    std::condition_variable m_capCv;
+    std::mutex m_capWaitMtx;
 
     // —— 异步采样（工作线程 BitBlt ↔ GUI 线程消费）——
     std::thread m_capThread;
@@ -138,6 +163,8 @@ private:
     mutable std::mutex m_capMtx;
     QImage m_capLatest;                    // 最新采样帧（互斥保护）
     bool m_capFresh = false;               // 存在未被 GUI 消费的新帧
+    std::atomic<bool> m_capForceFresh{false};   // 重新显示后强制产出一帧（即使像素未变）
+    std::atomic<bool> m_wakePending{false};     // 捕获完成 → GUI 唤醒事件合并标记
     BackdropSource::Stats m_capStats;      // 采样统计（互斥保护）
     QString m_capStatsErr;
 

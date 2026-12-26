@@ -10,7 +10,7 @@ Item {
     property string tip: ""
     property bool checked: false
     property bool danger: false
-    property color iconColor: checked ? WgrTheme.t.accent
+    property color iconColor: checked ? WgrTheme.t.accentInk
                                       : (danger ? WgrTheme.t.danger : WgrTheme.t.textDim)
     signal clicked()
 

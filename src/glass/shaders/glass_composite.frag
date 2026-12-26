@@ -54,10 +54,13 @@ void main() {
     col.g = texture(uBlurred, uvB).g;
     col.b = texture(uBlurred, uvB - dispPx / uWin).b;
 
-    // 饱和度 / 亮度增益 + 白雾
+    // 饱和度 / 亮度增益 + 局部可读性遮罩：
+    // 中心区域使用完整 tint 遮盖，边缘折射带逐渐减薄（保留玻璃通透感）。
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = mix(vec3(luma), col, uSaturation) * uBrightness;
-    col = mix(col, uTint.rgb, uTint.a);
+    float coreMask = smoothstep(0.0, 1.0, clamp(-d / max(uRefrWidth * 1.6, 1.0), 0.0, 1.0));
+    float tintA = mix(uTint.a * 0.62, uTint.a, coreMask);
+    col = mix(col, uTint.rgb, tintA);
 
     // 顶边镜面高光（距玻璃顶边越近越亮）
     float topDist = (uRect.y + uRect.w) - frag.y;
