@@ -5,11 +5,16 @@
 // 窗口几何：容器窗口尺寸随 QML 状态（pill / 弹层展开 / 收起细条）变化，
 // pill 视觉底缘锚点固定，弹层向上扩展，透明区域始终不遮挡桌面。
 #include <QColor>
+#include <QImage>
 #include <QRect>
+#include <QVariantList>
+#include <QVector>
 #include <QWidget>
 #include "Common.h"
+#include "glass/GlassBackdropWindow.h"
 
 class QAbstractAnimation;
+class QTimer;
 class QQuickWidget;
 class WgrBridge;
 
@@ -39,6 +44,22 @@ public:
     bool isShown() const { return isVisible(); }
     void enforceTopmost();                  // 置顶看门狗：重新压过放映窗口等 TOPMOST
 
+    // ---- UI-4：实时 GPU Liquid Glass 集成（auto / on / off，失败自动回退伪玻璃） ----
+    void setGlassMode(const QString &mode);
+    QString glassMode() const { return m_glassMode; }
+    bool glassLive() const { return m_glassLive; }
+    bool glassWarmup() const { return m_glassWarmup; }
+    bool glassGlOk() const;
+    QString glassGlInfo() const;
+    QString glassBackend() const;
+    QString glassFallbackReason() const { return m_glassFallbackReason; }
+    int glassRegionCount() const;
+    const QVector<GlassRegionLogical> &glassRegions() const { return m_glassRegions; }
+    QImage glassGrabFramebuffer();
+    GlassBackdropWindow *glassWindow() const { return m_glass; }
+    // 仅隔离自测：在玻璃启动前注入测试背景窗口（窗口 DC 采样路径）；生产保持 nullptr
+    void setGlassTestBackdropWindow(WId hwnd);
+
 signals:
     void toolSelected(int tool);
     void colorSelected(const QColor &color);
@@ -55,6 +76,7 @@ signals:
 protected:
     bool eventFilter(QObject *watched, QEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;
+    void moveEvent(QMoveEvent *e) override;
 
     // Tool 枚举 <-> QML 语义编号映射（见 .cpp）
 
@@ -65,6 +87,18 @@ private:
     void stopAnim();                        // 停止进行中的展开/收起动效
     void showHandlesAnimated();             // 两侧贴边箭头淡入
     void finishCollapse();                  // 收起动效完成后的最终状态
+
+    // ---- UI-4 玻璃生命周期 ----
+    void startGlassWarmup();
+    void activateGlassLive();
+    void fallbackToPseudo(const QString &reason, bool permanent = true);
+    void syncGlassPresentation();
+    void syncGlassRegions(const QVariantList &regions);
+    void updateGlassTheme(bool dark);
+    void glassWatchTick();
+    void destroyGlassNow();
+    void scheduleDestroyGlass();
+    void logGlass(const QString &msg);
     QQuickWidget *m_view = nullptr;
     WgrBridge *m_bridge = nullptr;
     qreal m_anchorBottom = 0;               // pill 视觉底缘的屏幕 y（place* 更新）
@@ -76,4 +110,19 @@ private:
     class EdgeHandle;
     EdgeHandle *m_leftHandle = nullptr;
     EdgeHandle *m_rightHandle = nullptr;
+
+    // UI-4 玻璃状态
+    GlassBackdropWindow *m_glass = nullptr;
+    QTimer *m_glassWatch = nullptr;
+    QString m_glassMode = QStringLiteral("auto");
+    QString m_glassFallbackReason;
+    bool m_glassLive = false;
+    bool m_glassWarmup = false;
+    bool m_glassPermanentFail = false;
+    bool m_glassTestDelay = false;
+    qint64 m_glassWarmupStartMs = 0;
+    qint64 m_glassLastOkMs = 0;
+    quint64 m_lastGlassSampleCount = 0;
+    QVector<GlassRegionLogical> m_glassRegions;
+    quintptr m_testCaptureHwnd = 0;
 };

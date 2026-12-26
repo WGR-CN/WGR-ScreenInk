@@ -36,6 +36,7 @@ public:
     void showCollapsed();
     void setAutostart(bool on);         // 推送自启状态（modern 桥属性；classic 无操作）
     void setDarkTheme(bool dark);       // 推送深浅主题（modern 有效；classic 无操作）
+    void setGlassMode(const QString &mode); // UI-4：modern 玻璃模式 auto/on/off（classic 无操作）
     void openSettings();                // 打开设置中心（modern 有效；classic 无操作）
     bool isCollapsed() const;
     bool isShown() const;
@@ -55,6 +56,7 @@ signals:
     void themeChanged(bool dark);
 
 private:
+    friend class Ui4SelfTest;
     explicit ToolbarShell(QObject *parent = nullptr);
     void bindForward(Toolbar *classic);
     void bindForward(QmlToolbar *modern);

@@ -10,6 +10,11 @@ WgrGlassPanel {
     // version stamp injected by the host scene (component stays bridge-free)
     property string versionText: "v1.1"
     property string buildLabel: "Production"
+    // UI-4：真实 GPU 液态玻璃是否已接管（由宿主场景注入；组件保持 bridge-free）
+    property bool liveGlass: false
+    readonly property string glassEffectDesc: root.liveGlass
+        ? "实时 GPU 背景模糊（异常时自动回退伪玻璃）"
+        : "自包含半透明玻璃材质，未启用系统实时背景模糊"
     width: 640
     height: 420
     radius: WgrTheme.rPanel
@@ -33,7 +38,7 @@ WgrGlassPanel {
             ["窗口置顶|批注层与工具栏保持置顶", "贴边停靠|工具栏贴屏幕底部，收起后停靠两侧"]
         ],
         [
-            ["深浅主题|手动切换深色或浅色界面，并自动保存", "玻璃效果|自包含半透明玻璃材质，未启用系统实时背景模糊"],
+            ["深浅主题|手动切换深色或浅色界面，并自动保存", "玻璃效果|" + root.glassEffectDesc],
             ["品牌强调色|浅色 #0E9C94，深色 #2DD4C8", "图标描边|统一 1.6 px 线性图标", "圆角体系|8 / 14 / 18 px 与 Pill 胶囊"]
         ],
         [

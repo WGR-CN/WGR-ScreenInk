@@ -258,6 +258,9 @@ bool MainWindow::start() {
     m_toolbar->setColor(color);
     m_toolbar->setWidth(width);
     m_toolbar->setDarkTheme(darkTheme);
+    // UI-4：modern 实时 GPU 液态玻璃（settings.ini ui/glass=auto|on|off，默认 auto；
+    // 环境变量 WGR_GLASS 可在隔离测试中覆盖；GPU 不可用时 QmlToolbar 自动回退伪玻璃）
+    m_toolbar->setGlassMode(s.value("ui/glass", "auto").toString());
     const int lastTool = s.value("ui/lastTool", static_cast<int>(Tool::Pen)).toInt();
     m_lastDrawTool = (lastTool == static_cast<int>(Tool::Cursor)) ? Tool::Pen
                                                                  : static_cast<Tool>(lastTool);

@@ -6,6 +6,7 @@
 #include <QColor>
 #include <QObject>
 #include <QString>
+#include <QVariantList>
 
 class WgrBridge : public QObject {
     Q_OBJECT
@@ -23,6 +24,9 @@ class WgrBridge : public QObject {
     Q_PROPERTY(bool autostart READ autostart WRITE setAutostart NOTIFY autostartChanged)
     Q_PROPERTY(QString popupOpen READ popupOpen NOTIFY popupChanged)
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
+    // UI-4：真实 GPU 玻璃是否已接管（仅当 GL 就绪、采样有效且宿主安全激活后为 true）
+    Q_PROPERTY(bool liveBackdrop READ liveBackdrop NOTIFY liveBackdropChanged)
+    Q_PROPERTY(QString glassBackend READ glassBackend NOTIFY glassBackendChanged)
 
 public:
     explicit WgrBridge(QObject *parent = nullptr);
@@ -51,6 +55,10 @@ public:
     void setAutostart(bool v);
     QString popupOpen() const { return m_popup; }
     QString appVersion() const { return QStringLiteral("v1.1-m3"); }
+    bool liveBackdrop() const { return m_liveBackdrop; }
+    void setLiveBackdrop(bool v);
+    QString glassBackend() const { return m_glassBackend; }
+    void setGlassBackend(const QString &backend);
 
     // 宿主驱动的整体状态推送（QmlToolbar 各 setter 内部调用，同值短路防回环）
     void pushPopup(const QString &name);
@@ -67,6 +75,7 @@ signals:
     void exitShowRequested();
     void pageFlipRequested(int delta);
     void autostartToggleRequested();
+    void glassRegionsUpdated(const QVariantList &regions);
     // ---- 状态变化（宿主与 QML 双向感知） ----
     void qmlToolChanged(int t);
     void currentColorChanged(const QColor &c);
@@ -79,10 +88,16 @@ signals:
     void collapsedChanged(bool v);
     void autostartChanged(bool v);
     void popupChanged();
+    void liveBackdropChanged(bool v);
+    void glassBackendChanged(const QString &backend);
 
 public slots:
     void openPopup(const QString &name) { pushPopup(name); }
     void closePopup() { pushPopup(QString()); }
+    // QML -> 宿主：上报当前可见玻璃面板矩形（root 逻辑坐标：x/y/w/h/r/opacity）
+    Q_INVOKABLE void setGlassRegions(const QVariantList &regions) {
+        emit glassRegionsUpdated(regions);
+    }
 
 private:
     int m_qmlTool = 2;            // 默认鼠标/箭头模式（QML 语义 0 画笔 / 1 荧光笔 / 2 鼠标 / 3 橡皮）
@@ -97,4 +112,6 @@ private:
     bool m_collapsed = false;
     bool m_autostart = false;
     QString m_popup;              // "" | "color" | "brush" | "menu"
+    bool m_liveBackdrop = false;
+    QString m_glassBackend = QStringLiteral("pseudo-idle");
 };

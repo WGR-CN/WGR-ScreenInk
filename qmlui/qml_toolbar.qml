@@ -27,8 +27,29 @@ Item {
 
     function closeAll() { bridge.closePopup() }
 
+    // UI-4：向宿主上报当前可见玻璃面板的矩形（相对 root 逻辑坐标），
+    // 宿主用它们驱动 GlassBackdropWindow 的多区域 GPU 合成。
+    function reportGlassRegions() {
+        if (!bridge || !bridge.setGlassRegions) return
+        var list = []
+        if (!root.collapsed) {
+            var panels = [toolbar, pageChip, colorPopup, brushPopup, menuPopup, settingsPopup]
+            for (var i = 0; i < panels.length; ++i) {
+                var it = panels[i]
+                if (!it || !it.visible || it.width <= 0 || it.height <= 0) continue
+                var p = it.mapToItem(root, 0, 0)
+                list.push({ x: p.x, y: p.y, w: it.width, h: it.height,
+                            r: it.radius > 0 ? it.radius : WgrTheme.rGlass, opacity: 1.0 })
+            }
+        }
+        bridge.setGlassRegions(list)
+    }
+
     // ---- 主题双向同步：WgrTheme.dark 为 QML 视觉唯一来源，bridge.darkMode 为宿主持久化通道 ----
-    Component.onCompleted: WgrTheme.dark = bridge.darkMode
+    Component.onCompleted: {
+        WgrTheme.dark = bridge.darkMode
+        Qt.callLater(root.reportGlassRegions)
+    }
     Connections {
         target: bridge
         function onDarkModeChanged() {
@@ -63,6 +84,7 @@ Item {
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
         visible: root.popup === "color" && !root.collapsed
+        liveBackdrop: bridge.liveBackdrop
         currentColor: bridge.currentColor
         showOpacity: false            // 生产 Overlay 无墨迹透明度属性，该行隐藏
         onColorPicked: (c) => bridge.colorPicked(c)
@@ -73,6 +95,7 @@ Item {
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
         visible: root.popup === "brush" && !root.collapsed
+        liveBackdrop: bridge.liveBackdrop
         brushWidth: bridge.brushWidth
         brushColor: bridge.currentColor
         brushMode: bridge.qmlTool     // 0 pen 1 highlighter 2 arrow(cursor) 3 eraser -> 面板按 0/1/2 高亮
@@ -85,6 +108,7 @@ Item {
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
         visible: root.popup === "menu" && !root.collapsed
+        liveBackdrop: bridge.liveBackdrop
         onItemClicked: (action) => {
             if (action === "退出 WGR") { root.closeAll(); bridge.quitRequested() }
             else if (action === "退出放映") { root.closeAll(); bridge.exitShowRequested() }
@@ -102,6 +126,8 @@ Item {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
         visible: root.popup === "settings" && !root.collapsed
         backdropSource: null           // 与工具栏一致：生产无 QML 内部背景源，玻璃自动降级
+        liveBackdrop: bridge.liveBackdrop
+        liveGlass: bridge.liveBackdrop
         versionText: bridge.appVersion
         buildLabel: "UI Candidate"
     }
@@ -114,6 +140,7 @@ Item {
         visible: root.slideshow && root.popup === "" && !root.collapsed
         width: 204; height: 36; radius: WgrTheme.rBar
         backdropSource: null
+        liveBackdrop: bridge.liveBackdrop
         shadowEnabled: true
 
         Row {
@@ -174,6 +201,7 @@ Item {
         visible: !root.collapsed
         width: root.toolbarWidth
         backdropSource: null            // 生产：无 QML 内部背景源，玻璃面板自动降级
+        liveBackdrop: bridge.liveBackdrop
         currentTool: bridge.qmlTool
         canUndo: bridge.canUndo
         canRedo: bridge.canRedo
@@ -189,4 +217,17 @@ Item {
         onCollapseRequested: bridge.collapseRequested()
         onExitShowRequested: { root.closeAll(); bridge.exitShowRequested() }
     }
+
+    // UI-4：读取所有会影响面板矩形/可见性的属性，任一变化即上报宿主
+    readonly property var glassSig: [
+        bridge.liveBackdrop,
+        root.width, root.height, root.popup, root.collapsed, root.slideshow, root.toolbarWidth,
+        toolbar.visible, toolbar.x, toolbar.y, toolbar.width, toolbar.height, toolbar.radius,
+        pageChip.visible, pageChip.x, pageChip.y, pageChip.width, pageChip.height, pageChip.radius,
+        colorPopup.visible, colorPopup.x, colorPopup.y, colorPopup.width, colorPopup.height, colorPopup.radius,
+        brushPopup.visible, brushPopup.x, brushPopup.y, brushPopup.width, brushPopup.height, brushPopup.radius,
+        menuPopup.visible, menuPopup.x, menuPopup.y, menuPopup.width, menuPopup.height, menuPopup.radius,
+        settingsPopup.visible, settingsPopup.x, settingsPopup.y, settingsPopup.width, settingsPopup.height, settingsPopup.radius
+    ]
+    onGlassSigChanged: Qt.callLater(root.reportGlassRegions)
 }

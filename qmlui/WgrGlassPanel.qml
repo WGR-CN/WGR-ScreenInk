@@ -27,6 +27,10 @@ Item {
     property real noiseOpacity: WgrTheme.dark ? 0.045 : 0.03
     property real radius: WgrTheme.rGlass
     property bool live: true          // freeze when static (frame discipline)
+    // UI-4: true = 真实 GPU Liquid Glass 窗口已在面板后方合成，隐藏本组件内的伪玻璃材质层
+    // （tint / 渐变 / aura / 噪点 / 顶高光），仅保留内容、阴影与描边。
+    // 默认 false，保持与 UI-3 / 独立组件测试完全一致的自包含伪玻璃外观。
+    property bool liveBackdrop: false
     property bool showOutline: true
     property bool shadowEnabled: true
     property real shadowOpacity: WgrTheme.dark ? 1.0 : 0.85
@@ -96,6 +100,7 @@ Item {
         // padding (blur radius ~30px) exceeded the item height and Qt 6.8.3
         // silently skipped rendering the whole effect.
         MultiEffect {
+            visible: !root.liveBackdrop
             anchors.fill: parent
             source: snapshot
             autoPaddingEnabled: false
@@ -107,6 +112,7 @@ Item {
 
         // base frosted tint (tested by QA; must remain theme-driven)
         Rectangle {
+            visible: !root.liveBackdrop
             anchors.fill: parent
             radius: root.radius
             color: root.tint
@@ -114,6 +120,7 @@ Item {
 
         // vertical liquid-glass gradient: lit top -> clear middle -> weighted base
         Rectangle {
+            visible: !root.liveBackdrop
             anchors.fill: parent
             radius: root.radius
             gradient: Gradient {
@@ -125,6 +132,7 @@ Item {
 
         // subtle brand aura breathing from the top edge (WGR teal)
         Rectangle {
+            visible: !root.liveBackdrop
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             height: Math.min(48, parent.height * 0.62)
             radius: root.radius
@@ -137,6 +145,7 @@ Item {
 
         // top specular rim: bright centre fading into the corners
         Rectangle {
+            visible: !root.liveBackdrop
             anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
             anchors.leftMargin: Math.max(10, root.radius * 0.7)
             anchors.rightMargin: Math.max(10, root.radius * 0.7)
@@ -154,6 +163,7 @@ Item {
         // fine noise grain (static, repainted only on theme change)
         Canvas {
             id: noise
+            visible: !root.liveBackdrop
             anchors.fill: parent
             opacity: root.noiseOpacity
             onPaint: {

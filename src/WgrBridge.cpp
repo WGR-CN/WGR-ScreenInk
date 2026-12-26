@@ -76,3 +76,15 @@ void WgrBridge::pushPopup(const QString &name) {
     m_popup = name;
     emit popupChanged();
 }
+
+void WgrBridge::setLiveBackdrop(bool v) {
+    if (m_liveBackdrop == v) return;
+    m_liveBackdrop = v;
+    emit liveBackdropChanged(v);
+}
+
+void WgrBridge::setGlassBackend(const QString &backend) {
+    if (m_glassBackend == backend) return;
+    m_glassBackend = backend;
+    emit glassBackendChanged(backend);
+}

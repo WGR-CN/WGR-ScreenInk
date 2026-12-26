@@ -51,15 +51,20 @@ upgrade {
 # 定义 WGR_QML_UI 后 ToolbarShell::create("modern") 可用；不带 m3 构建时
 # modern 请求自动回退 classic，classic 路径与原生产完全一致。
 m3 {
-    QT        += quick quickwidgets
+    QT        += quick quickwidgets openglwidgets opengl
     DEFINES   += WGR_QML_UI
     DESTDIR     = $$PWD/bin-m3
     OBJECTS_DIR = $$PWD/build/obj-m3
     MOC_DIR     = $$PWD/build/moc-m3
     RCC_DIR     = $$PWD/build/rcc-m3
-    SOURCES   += src/QmlToolbar.cpp src/WgrBridge.cpp src/Ui3SelfTest.cpp
-    HEADERS   += src/QmlToolbar.h src/WgrBridge.h src/Ui3SelfTest.h
-    RESOURCES += qmlui/qmlui.qrc
-    win32: LIBS += -lpsapi
+    SOURCES   += src/QmlToolbar.cpp src/WgrBridge.cpp src/Ui3SelfTest.cpp src/Ui4SelfTest.cpp \
+                 src/glass/GlassRenderer.cpp src/glass/GlassShaderManager.cpp \
+                 src/glass/BackdropSource.cpp src/glass/GlassBackdropWindow.cpp
+    HEADERS   += src/QmlToolbar.h src/WgrBridge.h src/Ui3SelfTest.h src/Ui4SelfTest.h \
+                 src/glass/GlassConfig.h src/glass/GlassRenderer.h \
+                 src/glass/GlassShaderManager.h src/glass/BackdropSource.h \
+                 src/glass/GlassBackdropWindow.h
+    RESOURCES += qmlui/qmlui.qrc src/glass/glass_shaders.qrc
+    win32: LIBS += -lpsapi -lopengl32 -ldwmapi -lgdi32
 }
 

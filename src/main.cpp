@@ -19,6 +19,7 @@
 #include "MainWindow.h"
 #ifdef WGR_QML_UI
 #include "Ui3SelfTest.h"
+#include "Ui4SelfTest.h"
 #endif
 
 static QIcon makeAppIcon() {
@@ -78,17 +79,25 @@ static void installUi3Logging(const QString &outDir) {
 #endif
 
 int main(int argc, char *argv[]) {
-    // 自定义 UI-3 自测参数在 QApplication 之前扫描，避免 Qt 改写 argv 影响解析
+    // 自定义 UI-3 / UI-4 自测参数在 QApplication 之前扫描，避免 Qt 改写 argv 影响解析
     QString ui3Mode;
     QString ui3OutDir;
-    for (int i = 1; i + 1 < argc; ++i) {
+    QString ui4Mode = QStringLiteral("main");
+    QString ui4OutDir;
+    bool ui4Enabled = false;
+    for (int i = 1; i < argc; ++i) {
         const QByteArray a(argv[i]);
-        if (a == "--ui3-selftest") {
+        if (a == "--ui3-selftest" && i + 1 < argc) {
             ui3Mode = "selftest";
-            ui3OutDir = QString::fromLocal8Bit(argv[i + 1]);
-        } else if (a == "--ui3-resume") {
+            ui3OutDir = QString::fromLocal8Bit(argv[++i]);
+        } else if (a == "--ui3-resume" && i + 1 < argc) {
             ui3Mode = "resume";
-            ui3OutDir = QString::fromLocal8Bit(argv[i + 1]);
+            ui3OutDir = QString::fromLocal8Bit(argv[++i]);
+        } else if (a == "--ui4-selftest" && i + 1 < argc) {
+            ui4Enabled = true;
+            ui4OutDir = QString::fromLocal8Bit(argv[++i]);
+        } else if (a == "--ui4-mode" && i + 1 < argc) {
+            ui4Mode = QString::fromLocal8Bit(argv[++i]).toLower();
         }
     }
 
@@ -103,7 +112,10 @@ int main(int argc, char *argv[]) {
     app.setWindowIcon(makeAppIcon());
 
 #ifdef WGR_QML_UI
-    if (!ui3Mode.isEmpty()) installUi3Logging(ui3OutDir);
+    if (ui4Enabled)
+        installUi3Logging(ui4OutDir);
+    else if (!ui3Mode.isEmpty())
+        installUi3Logging(ui3OutDir);
 #endif
 
     // 中文本地化：加载 Qt 自带简体中文翻译，覆盖 QColorDialog（「…」自定义颜色
@@ -127,6 +139,12 @@ int main(int argc, char *argv[]) {
     MainWindow w;
     if (!w.start()) return 0;  // 不同意使用须知：直接结束进程
 #ifdef WGR_QML_UI
+    if (ui4Enabled) {
+        Ui4SelfTest tester(&w, ui4OutDir, ui4Mode);
+        QTimer::singleShot(0, &tester, &Ui4SelfTest::start);
+        const int rc = app.exec();
+        return tester.finishAfterExec(rc) ? 0 : 1;
+    }
     if (!ui3Mode.isEmpty()) {
         Ui3SelfTest tester(&w, ui3OutDir, ui3Mode == QLatin1String("resume"));
         QTimer::singleShot(0, &tester, &Ui3SelfTest::start);

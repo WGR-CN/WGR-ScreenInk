@@ -12,6 +12,7 @@ class QTimer;
 class QSystemTrayIcon;
 class QWidget;
 class Ui3SelfTest;
+class Ui4SelfTest;
 
 // 应用控制器：无可见主窗口，负责启动须知、批注层、工具栏与托盘的联动
 class MainWindow : public QObject {
@@ -63,6 +64,7 @@ private:
     // UI-3 进程内候选自测：仅在 --ui3-selftest 模式启用，用于拦截隐藏桌面中
     // 不应实际注入到用户桌面的 OS 按键，并记录翻页/退出请求；正常运行恒为 false。
     friend class Ui3SelfTest;
+    friend class Ui4SelfTest;
     bool m_ui3BlockOsInput = false;
     int m_ui3LastFlip = 0;
     int m_ui3FlipCount = 0;

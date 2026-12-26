@@ -3,10 +3,15 @@
 #include "WgrBridge.h"
 
 #include <QAbstractAnimation>
+#include <QDateTime>
+#include <QDebug>
+#include <QDir>
 #include <QEnterEvent>
 #include <QEvent>
+#include <QFile>
 #include <QGuiApplication>
 #include <QLinearGradient>
+#include <QMoveEvent>
 #include <QPainter>
 #include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
@@ -15,7 +20,10 @@
 #include <QQuickWidget>
 #include <QResizeEvent>
 #include <QScreen>
+#include <QTextStream>
+#include <QTimer>
 #include <QUrl>
+#include <QVariantMap>
 #include <functional>
 
 #ifdef Q_OS_WIN
@@ -216,10 +224,32 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::popupChanged, this, &QmlToolbar::syncWindowGeometry);
     connect(m_bridge, &WgrBridge::collapsedChanged, this, &QmlToolbar::syncWindowGeometry);
     connect(m_bridge, &WgrBridge::slideshowChanged, this, &QmlToolbar::syncWindowGeometry);
+
+    // ---- UI-4：GPU Liquid Glass 宿主接线 ----
+    // 初始模式：环境变量 WGR_GLASS=auto|on|off 可覆盖（隔离测试用），
+    // 正常由 MainWindow 读取 settings.ini ui/glass 后调用 setGlassMode。
+    {
+        const QString envMode = qEnvironmentVariable("WGR_GLASS").trimmed().toLower();
+        if (envMode == QLatin1String("off") || envMode == QLatin1String("on")
+            || envMode == QLatin1String("auto"))
+            m_glassMode = envMode;
+    }
+    m_glassWatch = new QTimer(this);
+    m_glassWatch->setInterval(100);
+    m_glassWatch->setTimerType(Qt::CoarseTimer);
+    connect(m_glassWatch, &QTimer::timeout, this, &QmlToolbar::glassWatchTick);
+    connect(m_bridge, &WgrBridge::glassRegionsUpdated, this, &QmlToolbar::syncGlassRegions);
+    connect(m_bridge, &WgrBridge::darkModeChanged, this, [this](bool dark) {
+        updateGlassTheme(dark);
+    });
+    if (m_glassMode == QLatin1String("off"))
+        m_bridge->setGlassBackend(QStringLiteral("pseudo:off"));
 }
 
 QmlToolbar::~QmlToolbar() {
     stopAnim();
+    if (m_glassWatch) m_glassWatch->stop();
+    destroyGlassNow();
     // QML 绑定引用 bridge：先销毁 QML 场景再让 QObject 子对象析构，避免退出期空引用告警
     delete m_view;          // QQuickWidget 及其 QML 引擎先于 WgrBridge 析构
     m_view = nullptr;
@@ -297,6 +327,7 @@ void QmlToolbar::finishCollapse() {
     hide();
     setWindowOpacity(1.0);
     m_bridge->setCollapsed(true);       // 强制关闭弹层
+    syncGlassPresentation();            // 收起后隐藏 GPU 玻璃窗口，采样线程自动暂停
     showHandlesAnimated();              // 两侧贴边箭头淡入接管
 }
 
@@ -307,6 +338,11 @@ void QmlToolbar::showAnimated() {
     setWindowOpacity(0.0);
     move(target.x(), target.y() + 8);
     show();
+    // UI-4：先同步玻璃窗口（若已 live）或启动预热（半透明窗口压在伪玻璃下方，透明度 0）
+    syncGlassPresentation();
+    if (m_glassMode != QLatin1String("off") && !m_glassLive && !m_glassWarmup
+        && !m_glassPermanentFail)
+        startGlassWarmup();
     // 底部中央上滑 + 淡入（240ms，与 UI-2 设计动效体系一致）
     auto *group = new QParallelAnimationGroup(this);
     auto *fade = new QPropertyAnimation(this, "windowOpacity", group);
@@ -319,11 +355,14 @@ void QmlToolbar::showAnimated() {
     slide->setStartValue(QPoint(target.x(), target.y() + 8));
     slide->setEndValue(target.topLeft());
     slide->setEasingCurve(QEasingCurve::OutCubic);
+    connect(fade, &QPropertyAnimation::valueChanged, this, [this] { syncGlassPresentation(); });
+    connect(slide, &QPropertyAnimation::valueChanged, this, [this] { syncGlassPresentation(); });
     m_animTargetRect = target;
     m_anim = group;
     connect(group, &QAbstractAnimation::finished, this, [this, group] {
         if (m_anim == group) m_anim = nullptr;
         setWindowOpacity(1.0);
+        syncGlassPresentation();
     });
     group->start(QAbstractAnimation::DeleteWhenStopped);
 }
@@ -368,6 +407,8 @@ void QmlToolbar::collapse() {
     slide->setStartValue(start.topLeft());
     slide->setEndValue(QPoint(start.x(), start.y() + 8));
     slide->setEasingCurve(QEasingCurve::InCubic);
+    connect(fade, &QPropertyAnimation::valueChanged, this, [this] { syncGlassPresentation(); });
+    connect(slide, &QPropertyAnimation::valueChanged, this, [this] { syncGlassPresentation(); });
     m_anim = group;
     connect(group, &QAbstractAnimation::finished, this, [this, group] {
         if (m_anim == group) m_anim = nullptr;
@@ -391,6 +432,7 @@ void QmlToolbar::showCollapsed() {
     m_collapsed = true;
     m_bridge->setCollapsed(true);
     hide();
+    syncGlassPresentation();
     showHandlesAnimated();
 }
 
@@ -400,6 +442,7 @@ void QmlToolbar::setAutostart(bool on) {
 
 void QmlToolbar::setDarkTheme(bool dark) {
     m_bridge->setDarkMode(dark);
+    updateGlassTheme(dark);   // 同值短路时也要确保玻璃主题已同步
 }
 
 void QmlToolbar::openSettings() {
@@ -415,6 +458,10 @@ void QmlToolbar::enforceTopmost() {
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     };
     pin(this);
+    if (m_glass && (m_glassLive || m_glassWarmup)) {
+        m_glass->reassertFollow();
+        m_glass->alignToTargetNow();
+    }
     pin(m_leftHandle);
     pin(m_rightHandle);
 #endif
@@ -452,12 +499,15 @@ void QmlToolbar::syncWindowGeometry() {
     if (m_anim) {
         // 动效进行中：若目标几何未变，保留上滑/淡入过程，不要打断 pos 动画；
         // 若弹层/放映切换改变了目标几何，则立即落位（例如从收起态直接打开设置中心）。
-        if (target == m_animTargetRect)
+        if (target == m_animTargetRect) {
+            syncGlassPresentation();
             return;
+        }
         stopAnim();
         setWindowOpacity(1.0);
     }
     setGeometry(target);
+    syncGlassPresentation();
 }
 
 bool QmlToolbar::eventFilter(QObject *watched, QEvent *e) {
@@ -472,4 +522,302 @@ bool QmlToolbar::eventFilter(QObject *watched, QEvent *e) {
 void QmlToolbar::resizeEvent(QResizeEvent *e) {
     QWidget::resizeEvent(e);
     if (m_view) m_view->setGeometry(rect());
+    syncGlassPresentation();
+}
+
+void QmlToolbar::moveEvent(QMoveEvent *e) {
+    QWidget::moveEvent(e);
+    syncGlassPresentation();
+}
+
+// ===================== UI-4：实时 GPU Liquid Glass 宿主管理 =====================
+
+void QmlToolbar::logGlass(const QString &msg) {
+    const QString line = QStringLiteral("%1  [glass-ui4] %2")
+        .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz")), msg);
+    qInfo().noquote() << line;
+    QFile f(QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("wgr-glass.log")));
+    if (f.open(QIODevice::Append | QIODevice::Text)) {
+        QTextStream ts(&f);
+        ts << line << "\n";
+    }
+}
+
+void QmlToolbar::setGlassMode(const QString &mode) {
+    QString m = mode.trimmed().toLower();
+    const QString env = qEnvironmentVariable("WGR_GLASS").trimmed().toLower();
+    if (env == QLatin1String("off") || env == QLatin1String("on")
+        || env == QLatin1String("auto"))
+        m = env;
+    if (m != QLatin1String("auto") && m != QLatin1String("on") && m != QLatin1String("off")) {
+        logGlass(QStringLiteral("invalid ui/glass=%1 → auto").arg(mode));
+        m = QStringLiteral("auto");
+    }
+    if (m_glassMode == m)
+        return;
+    logGlass(QStringLiteral("mode %1 → %2").arg(m_glassMode, m));
+    m_glassMode = m;
+    m_glassPermanentFail = false;
+    m_glassFallbackReason.clear();
+    if (m_glassWatch) m_glassWatch->stop();
+    m_glassLive = false;
+    m_glassWarmup = false;
+    destroyGlassNow();
+    if (m_bridge) m_bridge->setLiveBackdrop(false);
+    if (m_glassMode == QLatin1String("off")) {
+        if (m_bridge) m_bridge->setGlassBackend(QStringLiteral("pseudo:off"));
+        return;
+    }
+    if (m_bridge) m_bridge->setGlassBackend(QStringLiteral("gpu-pending"));
+    if (isVisible() && !m_collapsed)
+        startGlassWarmup();
+}
+
+bool QmlToolbar::glassGlOk() const {
+    return m_glass && m_glass->glOk();
+}
+
+QString QmlToolbar::glassGlInfo() const {
+    return m_glass ? m_glass->glInfo() : QString();
+}
+
+QString QmlToolbar::glassBackend() const {
+    return m_bridge ? m_bridge->glassBackend() : QString();
+}
+
+int QmlToolbar::glassRegionCount() const {
+    return m_glass ? m_glass->regionCount() : 0;
+}
+
+QImage QmlToolbar::glassGrabFramebuffer() {
+    return m_glass ? m_glass->grabFramebuffer() : QImage();
+}
+
+void QmlToolbar::setGlassTestBackdropWindow(WId hwnd) {
+    m_testCaptureHwnd = static_cast<quintptr>(hwnd);
+    if (m_glass)
+        m_glass->setCaptureWindow(reinterpret_cast<HWND>(m_testCaptureHwnd));
+    logGlass(QStringLiteral("test backdrop hwnd=%1").arg(m_testCaptureHwnd, 0, 16));
+}
+
+void QmlToolbar::syncGlassRegions(const QVariantList &regions) {
+    QVector<GlassRegionLogical> rs;
+    rs.reserve(regions.size());
+    for (const QVariant &v : regions) {
+        const QVariantMap map = v.toMap();
+        const double x = map.value(QStringLiteral("x")).toDouble();
+        const double y = map.value(QStringLiteral("y")).toDouble();
+        const double w = map.value(QStringLiteral("w")).toDouble();
+        const double h = map.value(QStringLiteral("h")).toDouble();
+        const double r = map.value(QStringLiteral("r"), 18.0).toDouble();
+        const double op = map.value(QStringLiteral("opacity"), 1.0).toDouble();
+        if (w <= 0.0 || h <= 0.0) continue;
+        rs.push_back(GlassRegionLogical{QRectF(x, y, w, h), qMax(0.0, r), qBound(0.0, op, 1.0)});
+    }
+    m_glassRegions = rs;
+    if (m_glass)
+        m_glass->setGlassRegions(m_glassRegions);
+}
+
+void QmlToolbar::updateGlassTheme(bool dark) {
+    if (m_glass)
+        m_glass->setThemeDark(dark);
+}
+
+void QmlToolbar::startGlassWarmup() {
+    if (m_glassLive || m_glassWarmup)
+        return;
+    if (m_glassMode == QLatin1String("off")) {
+        if (m_bridge) m_bridge->setGlassBackend(QStringLiteral("pseudo:off"));
+        return;
+    }
+    if (m_glassPermanentFail)
+        return;
+    if (!isVisible() || m_collapsed)
+        return;
+    m_glassFallbackReason.clear();
+    m_glassWarmupStartMs = QDateTime::currentMSecsSinceEpoch();
+    m_glassWarmup = true;
+    if (m_bridge) {
+        m_bridge->setLiveBackdrop(false);   // 预热期间保持伪玻璃可见，避免黑块/透明闪动
+        m_bridge->setGlassBackend(QStringLiteral("gpu-warmup"));
+    }
+
+    if (qEnvironmentVariableIsSet("WGR_GLASS_FORCE_TIMEOUT")) {
+        // 测试钩子：模拟 GL 初始化/首帧永不就绪，由 2.5s 看门狗自动回退伪玻璃
+        logGlass(QStringLiteral("warmup started (forced timeout hook)"));
+        m_glassWatch->start();
+        return;
+    }
+
+    if (!m_glass) {
+        m_glass = new GlassBackdropWindow;
+        m_glass->setFollowTarget(reinterpret_cast<HWND>(winId()));
+        m_glass->setFollowMode(GlassBackdropWindow::FollowMode::ExactWindow);
+        m_glass->setThemeDark(m_bridge ? m_bridge->darkMode() : true);
+        if (m_testCaptureHwnd)
+            m_glass->setCaptureWindow(reinterpret_cast<HWND>(m_testCaptureHwnd));
+        if (!m_glassRegions.isEmpty())
+            m_glass->setGlassRegions(m_glassRegions);
+        connect(m_glass, &GlassBackdropWindow::glReady, this,
+                [this](bool ok, const QString &info) {
+            logGlass(QStringLiteral("glReady ok=%1 info=%2").arg(ok).arg(info));
+            if (!ok)
+                fallbackToPseudo(QStringLiteral("GL 初始化失败: %1").arg(info), true);
+        });
+        // 先设成工具栏几何、窗口透明度 0 并示于工具栏下方预热；此阶段用户只看到 QML 伪玻璃
+        m_glass->setWindowOpacity(0.0);
+        m_glass->setGeometry(geometry());
+    }
+
+    logGlass(QStringLiteral("warmup start: mode=%1 geom=%2x%3@(%4,%5) testCapture=%6")
+                 .arg(m_glassMode).arg(geometry().width()).arg(geometry().height())
+                 .arg(geometry().x()).arg(geometry().y())
+                 .arg(m_testCaptureHwnd, 0, 16));
+    m_glass->start(30);
+    if (!m_glass || !m_glassWarmup || m_glassLive)
+        return;   // glReady(false) 可能已在 start 内同步触发回退
+    syncGlassPresentation();
+    m_glassWatch->start();
+}
+
+void QmlToolbar::activateGlassLive() {
+    if (!m_glass || m_glassLive)
+        return;
+    m_glass->setThemeDark(m_bridge ? m_bridge->darkMode() : true);
+    // 先让玻璃窗口以当前工具栏透明度就位，再切换 QML liveBackdrop 隐藏伪材质层：
+    // 顺序保证不出现"既无玻璃也无 tint"的透明闪烁或黑块。
+    if (m_glass->isVisible()) {
+        m_glass->setWindowOpacity(windowOpacity());
+        m_glass->alignToTargetNow();
+    }
+    m_glassLive = true;
+    m_glassWarmup = false;
+    m_glassPermanentFail = false;
+    const BackdropSource::Stats st = m_glass->backdropStats();
+    m_lastGlassSampleCount = st.sampleCount;
+    m_glassLastOkMs = QDateTime::currentMSecsSinceEpoch();
+    if (m_bridge) {
+        m_bridge->setLiveBackdrop(true);
+        m_bridge->setGlassBackend(QStringLiteral("gpu"));
+    }
+    syncGlassPresentation();
+    logGlass(QStringLiteral("ACTIVE: %1 | regions=%2 samples=%3 avgSampleMs=%4 paintMs=%5")
+                 .arg(m_glass->glInfo()).arg(m_glass->regionCount())
+                 .arg(st.sampleCount).arg(st.avgSampleMs, 0, 'f', 2)
+                 .arg(m_glass->paintMsAvg(), 0, 'f', 2));
+}
+
+void QmlToolbar::fallbackToPseudo(const QString &reason, bool permanent) {
+    const bool wasLive = m_glassLive;
+    m_glassFallbackReason = reason;
+    m_glassLive = false;
+    m_glassWarmup = false;
+    m_glassPermanentFail = permanent;
+    if (m_glassWatch) m_glassWatch->stop();
+    if (m_bridge) {
+        if (wasLive || m_bridge->liveBackdrop()) m_bridge->setLiveBackdrop(false);
+        m_bridge->setGlassBackend(QStringLiteral("pseudo-fallback"));
+    }
+    logGlass(QStringLiteral("FALLBACK: %1").arg(reason));
+    if (m_glass)
+        scheduleDestroyGlass();
+}
+
+void QmlToolbar::destroyGlassNow() {
+    if (!m_glass)
+        return;
+    m_glass->stop();
+    m_glass->hide();
+    m_glass->releaseGlResources();
+    delete m_glass;
+    m_glass = nullptr;
+}
+
+void QmlToolbar::scheduleDestroyGlass() {
+    QTimer::singleShot(0, this, [this] {
+        if (!m_glass) return;
+        if (!m_glassLive && !m_glassWarmup)
+            destroyGlassNow();
+    });
+}
+
+void QmlToolbar::syncGlassPresentation() {
+    if (!m_glass)
+        return;
+    if (!m_glassLive && !m_glassWarmup)
+        return;
+    if (m_glassWarmup && !m_glassLive) {
+        // 收起动效期间窗口仍可见，但预热层保持透明度 0；finishCollapse() 隐藏工具栏后同步隐藏
+        const bool show = isVisible();
+        if (show) {
+            if (!m_glass->isVisible()) m_glass->show();
+            m_glass->setWindowOpacity(0.0);   // 预热阶段完全透明，仅渲染到层级表面
+            m_glass->alignToTargetNow();
+        } else if (m_glass->isVisible()) {
+            m_glass->hide();
+        }
+        return;
+    }
+    // live：与工具栏同显隐、同位置、同透明度（展开/收起动效逐帧同步）
+    const bool show = isVisible();
+    if (show) {
+        if (!m_glass->isVisible()) m_glass->show();
+        m_glass->setWindowOpacity(windowOpacity());
+        m_glass->alignToTargetNow();
+    } else if (m_glass->isVisible()) {
+        m_glass->hide();
+    }
+}
+
+void QmlToolbar::glassWatchTick() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (m_glassWarmup) {
+        if (!isVisible() || m_collapsed) {
+            m_glassWarmupStartMs = now;   // 收起期间不计超时
+            return;
+        }
+        const qint64 elapsed = now - m_glassWarmupStartMs;
+        if (qEnvironmentVariableIsSet("WGR_GLASS_FORCE_TIMEOUT")) {
+            if (elapsed >= 2500)
+                fallbackToPseudo(QStringLiteral("GL 初始化/首帧超时 2.5s（测试钩子）"), true);
+            return;
+        }
+        if (m_glass && m_glass->glOk()) {
+            const BackdropSource::Stats st = m_glass->backdropStats();
+            if (st.sampleCount >= 2 && st.lastOk && m_glass->paintMsAvg() > 0.0) {
+                activateGlassLive();
+                return;
+            }
+        }
+        if (elapsed >= 2500) {
+            QString why = QStringLiteral("GL 初始化或背景采样超时 2.5s");
+            if (m_glass) {
+                if (!m_glass->glOk())
+                    why = QStringLiteral("GL 初始化超时 2.5s");
+                else
+                    why = QStringLiteral("背景采样无有效帧 2.5s: %1")
+                              .arg(m_glass->backdropStats().lastError);
+            }
+            fallbackToPseudo(why, true);
+        }
+        return;
+    }
+    if (m_glassLive && m_glass) {
+        if (!isVisible() || m_collapsed) {
+            m_glassLastOkMs = now;   // 收起隐藏期间采样线程暂停，不计入丢失
+            return;
+        }
+        const BackdropSource::Stats st = m_glass->backdropStats();
+        if (st.lastOk && st.sampleCount != m_lastGlassSampleCount) {
+            m_lastGlassSampleCount = st.sampleCount;
+            m_glassLastOkMs = now;
+        }
+        if (now - m_glassLastOkMs > 1800) {
+            fallbackToPseudo(QStringLiteral("背景采样丢失超过 1.8s: %1")
+                                 .arg(st.lastError), true);
+        }
+        return;
+    }
+    if (m_glassWatch) m_glassWatch->stop();
 }

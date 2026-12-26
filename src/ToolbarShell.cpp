@@ -131,6 +131,13 @@ void ToolbarShell::setDarkTheme(bool dark) {
     Q_UNUSED(dark);
 }
 
+void ToolbarShell::setGlassMode(const QString &mode) {
+#ifdef WGR_QML_UI
+    if (m_implModern) { m_modern->setGlassMode(mode); return; }
+#endif
+    Q_UNUSED(mode);
+}
+
 void ToolbarShell::openSettings() {
 #ifdef WGR_QML_UI
     if (m_implModern) m_modern->openSettings();

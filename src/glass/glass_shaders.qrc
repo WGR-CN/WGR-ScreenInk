@@ -1,0 +1,8 @@
+<RCC>
+    <!-- 液态玻璃着色器资源：统一前缀 /glass，实际路径 :/glass/shaders/<file> -->
+    <qresource prefix="/glass">
+        <file>shaders/glass_quad.vert</file>
+        <file>shaders/glass_blur.frag</file>
+        <file>shaders/glass_composite.frag</file>
+    </qresource>
+</RCC>
