@@ -43,6 +43,15 @@ Item {
             }
         }
 
+        Rectangle {   // hover / drag halo (behind the knob so the core stays crisp)
+            x: handleX - 5
+            y: (track.height - height) / 2
+            width: 28; height: 28; radius: 14
+            color: WgrTheme.t.accentHalo
+            opacity: drag.active || hover.hovered ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
+        }
+
         Rectangle {   // handle
             id: handle
             x: handleX
@@ -60,14 +69,6 @@ Item {
                 width: 6; height: 6; radius: 3
                 color: WgrTheme.t.accent
                 opacity: drag.active ? 1.0 : 0.85
-            }
-            // hover / drag halo
-            Rectangle {
-                anchors.centerIn: parent
-                width: 28; height: 28; radius: 14
-                color: WgrTheme.t.accentHalo
-                opacity: drag.active || hover.hovered ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
             }
         }
     }

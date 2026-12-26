@@ -13,6 +13,7 @@
 #include <QGuiApplication>
 #include <QLinearGradient>
 #include <QMoveEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
@@ -70,9 +71,15 @@ public:
         setAttribute(Qt::WA_NoSystemBackground);
         setFixedSize(20, 72);
         setCursor(Qt::PointingHandCursor);
+        setToolTip(QStringLiteral("展开工具栏"));
+        setAccessibleName(QStringLiteral("展开工具栏"));
     }
 
-    void setLightMode(bool light) { m_lightMode = light; update(); }
+    void setLightMode(bool light) {
+        if (m_lightMode == light) return;
+        m_lightMode = light;
+        update();
+    }
 
     std::function<void()> onClicked;    // 点击回调（避免 .cpp 内类走 moc）
 
@@ -82,7 +89,9 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = rect();
         const qreal rad = 9.0;
-        // UI-2 Liquid Glass edge handle: vertical glass gradient + rim light + chevron.
+        const bool active = m_hover || m_pressed;
+        // UI-2/UI-5 Liquid Glass edge handle: vertical glass gradient + rim light +
+        // 1.6px inward chevron, hover/pressed accent feedback and theme sync.
         const QRectF body = r.adjusted(1.0, 1.0, -1.0, -1.0);
         QPainterPath path;
         path.addRoundedRect(body, rad, rad);
@@ -107,15 +116,22 @@ protected:
                                           : QColor(255, 255, 255, 40));
         sheen.setColorAt(0.35, QColor(255, 255, 255, 0));
         p.fillRect(QRectF(0, 0, width(), 34), sheen);
-        if (m_hover)
+        if (active) {
+            const int alpha = m_pressed ? 46 : 24;
             p.fillRect(QRectF(0, 0, width(), height()),
-                       m_lightMode ? QColor(14, 156, 148, 22)
-                                   : QColor(45, 212, 200, 26));
+                       m_lightMode ? QColor(14, 156, 148, alpha)
+                                   : QColor(45, 212, 200, alpha + 4));
+        }
         p.restore();
 
-        // outer hairline + inner specular rim
+        // outer hairline + inner specular rim (accent on hover / press)
+        const QColor accent = m_lightMode ? QColor(14, 156, 148) : QColor(45, 212, 200);
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(m_lightMode ? QColor(15, 23, 42, 38) : QColor(255, 255, 255, 42), 1.0));
+        p.setPen(QPen(active ? QColor(accent.red(), accent.green(), accent.blue(),
+                                       m_pressed ? 190 : 130)
+                             : (m_lightMode ? QColor(15, 23, 42, 38)
+                                            : QColor(255, 255, 255, 42)),
+                     1.0));
         p.drawPath(path);
         QPainterPath inner;
         inner.addRoundedRect(body.adjusted(1.0, 1.0, -1.0, -1.0), rad - 1.0, rad - 1.0);
@@ -123,12 +139,13 @@ protected:
         p.drawPath(inner);
 
         // inward chevron (left handle points right, right handle points left)
-        const qreal cx = width() / 2.0, cy = height() / 2.0;
-        const QColor accent = m_lightMode ? QColor(14, 156, 148) : QColor(45, 212, 200);
-        const QColor fg = m_hover ? accent
-                                  : (m_lightMode ? QColor(26, 29, 33, 238)
-                                                 : QColor(240, 243, 247, 238));
-        QPen pen(fg, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        // UI-5: 1.6px stroke to match the unified WgrIcon stroke spec.
+        const qreal cx = width() / 2.0 + (m_pressed ? (m_side == Left ? -0.5 : 0.5) : 0.0);
+        const qreal cy = height() / 2.0;
+        const QColor fg = active ? accent
+                                 : (m_lightMode ? QColor(26, 29, 33, 238)
+                                                : QColor(240, 243, 247, 238));
+        QPen pen(fg, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         p.setPen(pen);
         QPainterPath chevron;
         if (m_side == Left) {
@@ -141,22 +158,36 @@ protected:
             chevron.lineTo(cx + 2.4, cy + 6.4);
         }
         p.drawPath(chevron);
-
-        if (m_hover) {   // small accent tick at the center of the handle
-            p.setPen(Qt::NoPen);
-            p.setBrush(accent);
-            p.drawEllipse(QPointF(cx + (m_side == Left ? 5.0 : -5.0), cy), 1.6, 1.6);
-        }
     }
 
-    void mousePressEvent(QMouseEvent *) override { if (onClicked) onClicked(); }
+    void mousePressEvent(QMouseEvent *e) override {
+        if (e && e->button() == Qt::LeftButton) {
+            m_pressed = true;
+            update();
+            e->accept();
+            return;
+        }
+        QWidget::mousePressEvent(e);
+    }
+    void mouseReleaseEvent(QMouseEvent *e) override {
+        if (e && e->button() == Qt::LeftButton && m_pressed) {
+            const bool inside = rect().contains(e->position().toPoint());
+            m_pressed = false;
+            update();
+            e->accept();
+            if (inside && onClicked) onClicked();
+            return;
+        }
+        QWidget::mouseReleaseEvent(e);
+    }
     void enterEvent(QEnterEvent *e) override { m_hover = true; update(); QWidget::enterEvent(e); }
-    void leaveEvent(QEvent *e) override { m_hover = false; update(); QWidget::leaveEvent(e); }
+    void leaveEvent(QEvent *e) override { m_hover = false; m_pressed = false; update(); QWidget::leaveEvent(e); }
 
 private:
     Side m_side;
     bool m_lightMode;
     bool m_hover = false;
+    bool m_pressed = false;
 };
 
 QmlToolbar::QmlToolbar(QWidget *parent)
@@ -208,22 +239,8 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::collapseRequested, this, &QmlToolbar::collapse);
     connect(m_bridge, &WgrBridge::expandRequested, this, &QmlToolbar::expand);
 
-    // 系统主题一次读取（收起箭头配色跟随系统深浅）
-#ifdef Q_OS_WIN
-    {
-        HKEY hk;
-        if (RegOpenKeyExW(HKEY_CURRENT_USER,
-            L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-            0, KEY_READ, &hk) == ERROR_SUCCESS) {
-            DWORD v = 1, sz = sizeof(v);
-            if (RegQueryValueExW(hk, L"AppsUseLightTheme", nullptr, nullptr,
-                reinterpret_cast<LPBYTE>(&v), &sz) == ERROR_SUCCESS)
-                m_lightMode = v != 0;
-            RegCloseKey(hk);
-        }
-    }
-#endif
-
+    // UI-5：收起箭头配色跟随 WGR 自身 ui/theme（由宿主 setDarkTheme / QML 主题切换同步），
+    // 不再读取 Windows 系统 AppsUseLightTheme，避免深色 WGR 出现白色箭头。
     // 两侧收起箭头（独立顶级小窗口，收起态显示，点击展开工具栏）
     m_leftHandle = new EdgeHandle(EdgeHandle::Left, m_lightMode);
     m_rightHandle = new EdgeHandle(EdgeHandle::Right, m_lightMode);
@@ -252,6 +269,9 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_glassWatch, &QTimer::timeout, this, &QmlToolbar::glassWatchTick);
     connect(m_bridge, &WgrBridge::glassRegionsUpdated, this, &QmlToolbar::syncGlassRegions);
     connect(m_bridge, &WgrBridge::darkModeChanged, this, [this](bool dark) {
+        m_lightMode = !dark;
+        if (m_leftHandle) m_leftHandle->setLightMode(m_lightMode);
+        if (m_rightHandle) m_rightHandle->setLightMode(m_lightMode);
         updateGlassTheme(dark);
     });
     m_bridge->setGlassMode(m_glassMode);
@@ -455,7 +475,11 @@ void QmlToolbar::setAutostart(bool on) {
 
 void QmlToolbar::setDarkTheme(bool dark) {
     m_bridge->setDarkMode(dark);
-    updateGlassTheme(dark);   // 同值短路时也要确保玻璃主题已同步
+    // 同值短路时信号不会发出，仍需显式同步边缘箭头与玻璃主题
+    m_lightMode = !dark;
+    if (m_leftHandle) m_leftHandle->setLightMode(m_lightMode);
+    if (m_rightHandle) m_rightHandle->setLightMode(m_lightMode);
+    updateGlassTheme(dark);
 }
 
 void QmlToolbar::setStartupCollapsed(bool collapsed) {

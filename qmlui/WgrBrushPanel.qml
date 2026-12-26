@@ -48,7 +48,7 @@ WgrGlassPanel {
                 id: previewHint
                 text: "实时预览"
                 font { family: WgrTheme.fontFamily; pixelSize: 10 }
-                color: WgrTheme.t.textFaint
+                color: WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
@@ -99,7 +99,7 @@ WgrGlassPanel {
                             name: modelData.icon
                             active: activeMode
                             color: activeMode ? WgrTheme.t.accentInk : WgrTheme.t.textDim
-                            scale: 0.92
+                            width: 20; height: 20
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -192,6 +192,7 @@ WgrGlassPanel {
                 onPaint: {
                     const ctx = getContext("2d");
                     ctx.clearRect(0, 0, width, height);
+                    ctx.globalAlpha = 1.0;
                     // subtle baseline guide
                     ctx.strokeStyle = Qt.rgba(WgrTheme.t.stroke.r, WgrTheme.t.stroke.g,
                                               WgrTheme.t.stroke.b, WgrTheme.dark ? 0.45 : 0.7);
@@ -202,16 +203,21 @@ WgrGlassPanel {
                     ctx.lineTo(width - 8, height / 2);
                     ctx.stroke();
                     ctx.setLineDash([]);
-                    // brush stroke
+                    // brush stroke — UI-5: compress preview thickness into the 40px
+                    // tray (up to 60px real width would otherwise clip top/bottom)
+                    const rawW = root.brushMode === 1
+                            ? Math.min(60, Math.max(14, root.brushWidth * 1.6))
+                            : Math.max(1, root.brushWidth);
+                    const previewW = Math.max(1.5, Math.min(30, 1.2 + rawW * 0.44));
+                    const previewAmp = Math.max(1.2, Math.min(8, (height - previewW) / 2 - 3));
                     ctx.strokeStyle = root.brushColor;
                     ctx.globalAlpha = root.brushMode === 1 ? 0.4 : 1.0;
-                    ctx.lineWidth = root.brushMode === 1
-                            ? Math.min(60, Math.max(14, root.brushWidth * 1.6)) : root.brushWidth;
+                    ctx.lineWidth = previewW;
                     ctx.lineCap = "round";
                     ctx.lineJoin = "round";
                     ctx.beginPath();
                     for (let x = 8; x <= width - 8; x += 2) {
-                        const y = height / 2 + Math.sin(x * 0.045) * 10;
+                        const y = height / 2 + Math.sin(x * 0.045) * previewAmp;
                         if (x === 8) ctx.moveTo(x, y); else ctx.lineTo(x, y);
                     }
                     ctx.stroke();

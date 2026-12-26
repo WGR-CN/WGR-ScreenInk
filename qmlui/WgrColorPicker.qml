@@ -13,10 +13,19 @@ WgrGlassPanel {
     property var recentColors: ["#0A84FF", "#30D158", "#BF5AF2"]
     signal colorPicked(color c)
 
+    function canon(c) { return String(c).toUpperCase() }
     function noteColorUsed(c) {
-        const next = [String(c)].concat(root.recentColors.filter(x => x !== String(c)))
+        const key = canon(c)
+        const next = [key].concat(root.recentColors.filter(x => canon(x) !== key))
         root.recentColors = next.slice(0, 3)
     }
+    // UI-5：打开面板时把当前墨水同步进“最近使用”，避免设置中心选过的颜色缺席
+    function syncRecentFromCurrent() {
+        const key = canon(root.currentColor)
+        if (root.recentColors.length > 0 && canon(root.recentColors[0]) === key) return
+        root.recentColors = [key].concat(root.recentColors.filter(x => canon(x) !== key)).slice(0, 3)
+    }
+    onVisibleChanged: if (visible) syncRecentFromCurrent()
     function hexName() {
         return String(root.currentColor).toUpperCase()
     }
@@ -57,7 +66,7 @@ WgrGlassPanel {
                 id: countText
                 text: "6 色"
                 font { family: WgrTheme.fontFamily; pixelSize: 10 }
-                color: WgrTheme.t.textFaint
+                color: WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
@@ -111,7 +120,7 @@ WgrGlassPanel {
                     WgrIcon {
                         anchors.centerIn: parent
                         name: "check"
-                        scale: 0.92
+                        width: 20; height: 20
                         color: (modelData === "#FF9F0A" || modelData === "#30D158") ? "#1A1D21" : "#FFFFFF"
                         opacity: swatch.selected ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
@@ -155,14 +164,18 @@ WgrGlassPanel {
                     model: root.recentColors
 
                     Rectangle {
+                        readonly property bool isCurrent: String(root.currentColor).toLowerCase()
+                                                         === String(modelData).toLowerCase()
                         width: 24; height: 24; radius: 12
                         color: modelData
-                        opacity: rec.hovered ? 1.0 : 0.86
-                        border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, WgrTheme.dark ? 0.18 : 0.45)
-                        scale: rec.pressed ? 0.90 : (rec.hovered ? 1.14 : 1.0)
+                        opacity: rec.hovered ? 1.0 : 0.92
+                        border.width: isCurrent ? 2 : 1
+                        border.color: isCurrent ? WgrTheme.t.accent
+                                                : Qt.rgba(1, 1, 1, WgrTheme.dark ? 0.22 : 0.50)
+                        scale: rec.pressed ? 0.90 : (rec.hovered ? 1.14 : (isCurrent ? 1.06 : 1.0))
                         Behavior on scale { NumberAnimation { duration: WgrTheme.durHover; easing.type: Easing.OutCubic } }
                         Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
+                        Behavior on border.color { ColorAnimation { duration: WgrTheme.durHover } }
                         HoverHandler { id: rec; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {
@@ -216,7 +229,7 @@ WgrGlassPanel {
                 id: inkLabel
                 text: "当前墨水"
                 font { family: WgrTheme.fontFamily; pixelSize: 11 }
-                color: WgrTheme.t.textFaint
+                color: WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
             }
             Item {
@@ -228,7 +241,7 @@ WgrGlassPanel {
                 id: hexLabel
                 text: root.hexName()
                 font { family: WgrTheme.monoFamily; pixelSize: 11; weight: Font.DemiBold }
-                color: WgrTheme.t.textDim
+                color: WgrTheme.t.text
                 anchors.verticalCenter: parent.verticalCenter
             }
         }

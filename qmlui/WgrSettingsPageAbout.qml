@@ -1,6 +1,6 @@
 import QtQuick
 
-// Settings-2 关于与维护：保留旧 4 条“说明”徽标（版本/许可）+ 真实诊断与两步确认重置。
+// Settings-2 关于与维护（UI-5 延续）：保留 4 条“说明”徽标 + 真实诊断与两步确认重置。
 Item {
     id: page
 
@@ -61,7 +61,7 @@ Item {
                 WgrSettingRow {
                     showDivider: true
                     title: "构建类型"
-                    description: "独立 Settings-2 候选构建，不影响生产 classic"
+                    description: "独立 UI-5 候选构建，不影响生产 classic"
                     badge: "说明"
                 }
             }

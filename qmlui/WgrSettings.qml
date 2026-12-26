@@ -1,16 +1,16 @@
 import QtQuick
 
-// WGR settings center (Settings-2): glass nav rail + page header + scrollable
-// grouped cards + persistent footer. Layout contract: 640x420 panel inside the
-// 656x508 settings window (preserved for UI-3/UI-4 automation and GPU regions).
+// WGR settings center (Settings-2 / UI-5 unified): glass nav rail + page header
+// + scrollable grouped cards + persistent footer. Layout contract: 640x420 panel
+// inside the 656x508 settings window (preserved for UI-3/UI-4 automation).
 WgrGlassPanel {
     id: root
 
     property int navIndex: 0
     // version stamp injected by the host scene (component stays bridge-free)
     property string versionText: "v1.1"
-    property string buildLabel: "Settings-2"
-    property string buildChip: "Settings-2 候选"
+    property string buildLabel: "UI-5"
+    property string buildChip: "UI-5 候选"
     // UI-4：真实 GPU 液态玻璃是否已接管（由宿主场景注入；组件保持 bridge-free）
     property bool liveGlass: false
     readonly property string glassEffectDesc: root.liveGlass
@@ -127,7 +127,8 @@ WgrGlassPanel {
                         anchors.fill: parent
                         radius: WgrTheme.rControl
                         color: root.navIndex === index ? WgrTheme.t.accentSoft
-                                                       : (hover.hovered ? WgrTheme.t.rowHover : "transparent")
+                                                       : (navTap.pressed ? WgrTheme.t.rowPress
+                                                                         : (hover.hovered ? WgrTheme.t.rowHover : "transparent"))
                         border.width: root.navIndex === index ? 1 : 0
                         border.color: WgrTheme.t.accentBorder
                         Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
@@ -168,7 +169,7 @@ WgrGlassPanel {
                     }
 
                     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.navIndex = index }
+                    TapHandler { id: navTap; onTapped: root.navIndex = index }
                 }
             }
         }
@@ -255,6 +256,7 @@ WgrGlassPanel {
 
                 Item {
                     id: pageHost
+                    opacity: 1
                     width: flick.width - 8
                     height: root.navIndex === 0 ? (p0.item ? p0.item.height : 0)
                           : root.navIndex === 1 ? (p1.item ? p1.item.height : 0)
@@ -382,10 +384,23 @@ WgrGlassPanel {
         }
     }
 
+    NumberAnimation {
+        id: pageReveal
+        target: pageHost
+        property: "opacity"
+        from: 0
+        to: 1
+        duration: WgrTheme.durExit
+        easing.type: Easing.OutCubic
+    }
+
     Connections {
         target: root
         function onNavIndexChanged() {
             flick.contentY = 0
+            // UI-5：页面切换时内容柔和淡入，避免整块硬切闪烁
+            pageHost.opacity = 0
+            pageReveal.restart()
         }
     }
 }

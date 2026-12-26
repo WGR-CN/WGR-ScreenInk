@@ -34,7 +34,7 @@ WgrGlassPanel {
                 readonly property bool checkedState: modelData.name === "开机自启" && bridge.autostart
                 readonly property string badge:
                     modelData.name === "设置" ? "›"
-                    : (modelData.name === "切换主题" ? (WgrTheme.dark ? "深色" : "浅色")
+                    : (modelData.name === "切换主题" ? (WgrTheme.dark ? "切到浅色" : "切到深色")
                     : (checkedState ? "已开启" : ""))
                 readonly property bool hasPillBadge: checkedState
 
@@ -71,7 +71,7 @@ WgrGlassPanel {
                     WgrIcon {
                         anchors.centerIn: parent
                         name: modelData.icon
-                        scale: 0.82
+                        width: 20; height: 20
                         color: modelData.danger
                                ? WgrTheme.t.danger
                                : (rowItem.checkedState ? WgrTheme.t.accentInk : WgrTheme.t.textDim)
@@ -123,7 +123,10 @@ WgrGlassPanel {
                         pixelSize: rowItem.badge === "›" ? 18 : 11
                         weight: Font.Normal
                     }
-                    color: WgrTheme.t.textFaint
+                    color: hover.hovered
+                           ? (rowItem.badge === "›" ? WgrTheme.t.accentInk : WgrTheme.t.text)
+                           : WgrTheme.t.textDim
+                    Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
                 }
 
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }

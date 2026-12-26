@@ -10,6 +10,7 @@ WgrGlassPanel {
     property bool canUndo: true
     property bool canRedo: false
     property bool slideshow: false     // 放映模式：收起按钮同位替换为"退出放映"
+    property string openPopup: ""      // "" | color | brush | menu（弹层触发按钮同步显示激活态）
     signal toolRequested(int tool)
     signal colorRequested()
     signal brushRequested()
@@ -96,9 +97,21 @@ WgrGlassPanel {
 
         // ---- 3. color / brush / menu ----
         GroupCapsule {
-            WgrToolButton { icon: "palette"; tip: "批注颜色"; onClicked: root.colorRequested() }
-            WgrToolButton { icon: "settings"; tip: "笔刷设置"; onClicked: root.brushRequested() }
-            WgrToolButton { icon: "dots"; tip: "更多功能"; onClicked: root.menuRequested() }
+            WgrToolButton {
+                icon: "palette"; tip: "批注颜色"
+                checked: root.openPopup === "color"
+                onClicked: root.colorRequested()
+            }
+            WgrToolButton {
+                icon: "settings"; tip: "笔刷设置"
+                checked: root.openPopup === "brush"
+                onClicked: root.brushRequested()
+            }
+            WgrToolButton {
+                icon: "dots"; tip: "更多功能"
+                checked: root.openPopup === "menu" || root.openPopup === "settings"
+                onClicked: root.menuRequested()
+            }
         }
 
         // ---- 4. dismiss / exit slideshow ----

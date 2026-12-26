@@ -196,7 +196,7 @@ Item {
                                 WgrIcon {
                                     anchors.centerIn: parent
                                     name: "check"
-                                    scale: 0.72
+                                    width: 16; height: 16
                                     color: (swatch.swatchColor === "#FF9F0A" || swatch.swatchColor === "#30D158")
                                            ? "#1A1D21" : "#FFFFFF"
                                     opacity: swatch.selected ? 1 : 0
@@ -293,6 +293,7 @@ Item {
                         onPaint: {
                             const ctx = getContext("2d");
                             ctx.clearRect(0, 0, width, height);
+                            ctx.globalAlpha = 1.0;
                             ctx.strokeStyle = Qt.rgba(WgrTheme.t.stroke.r, WgrTheme.t.stroke.g,
                                                       WgrTheme.t.stroke.b, WgrTheme.dark ? 0.45 : 0.7);
                             ctx.lineWidth = 1;
@@ -302,13 +303,17 @@ Item {
                             ctx.lineTo(width - 8, height / 2);
                             ctx.stroke();
                             ctx.setLineDash([]);
+                            // UI-5: keep wide (up to 60 px) preview stroke inside tray
+                            const rawW = Math.max(1, Math.min(60, bridge.brushWidth));
+                            const previewW = Math.max(1.5, Math.min(30, 1.2 + rawW * 0.44));
+                            const previewAmp = Math.max(1.2, Math.min(8, (height - previewW) / 2 - 3));
                             ctx.strokeStyle = bridge.currentColor;
-                            ctx.lineWidth = Math.max(1, Math.min(60, bridge.brushWidth));
+                            ctx.lineWidth = previewW;
                             ctx.lineCap = "round";
                             ctx.lineJoin = "round";
                             ctx.beginPath();
                             for (let x = 8; x <= width - 8; x += 2) {
-                                const y = height / 2 + Math.sin(x * 0.042) * 8;
+                                const y = height / 2 + Math.sin(x * 0.042) * previewAmp;
                                 if (x === 8) ctx.moveTo(x, y); else ctx.lineTo(x, y);
                             }
                             ctx.stroke();

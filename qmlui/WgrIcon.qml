@@ -15,6 +15,10 @@ Canvas {
     onColorChanged: requestPaint()
     onNameChanged: requestPaint()
     onActiveChanged: requestPaint()
+    onStrokeWidthChanged: requestPaint()
+    onWidthChanged: requestPaint()
+    onHeightChanged: requestPaint()
+    onScaleChanged: requestPaint()
 
     // "A" uses CANVAS arc semantics: ["A", cx, cy, radius, startRad, endRad, ccw]
     function glyph(p) {
@@ -93,11 +97,19 @@ Canvas {
 
     onPaint: {
         const ctx = getContext("2d");
-        ctx.clearRect(0, 0, 24, 24);
+        ctx.clearRect(0, 0, width, height);
+        if (width <= 0 || height <= 0) return;
+        // UI-5: fit the 24-grid glyph into the item box and compensate for
+        // both the fit scale and any QML item scale so the rendered stroke
+        // stays at the design-spec thickness (1.6 px by default) everywhere.
+        const fit = Math.max(0.01, Math.min(width / 24, height / 24));
+        const itemScale = Math.max(0.01, Math.abs(root.scale));
+        ctx.save();
+        ctx.translate((width - 24 * fit) / 2, (height - 24 * fit) / 2);
+        ctx.scale(fit, fit);
         ctx.strokeStyle = Qt.rgba(color.r, color.g, color.b, 1);
         ctx.fillStyle = ctx.strokeStyle;
-        // UI-2: unified 1.6px stroke across normal/active states
-        ctx.lineWidth = strokeWidth;
+        ctx.lineWidth = strokeWidth / Math.max(0.01, fit * itemScale);
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
 
@@ -108,6 +120,7 @@ Canvas {
                 ctx.arc(pts[i], 12, 1.45, 0, 6.283);
                 ctx.fill();
             }
+            ctx.restore();
             return;
         }
 
@@ -137,5 +150,6 @@ Canvas {
             ctx.arc(12.0, 7.9, 1.15, 0, 6.283);
             ctx.fill();
         }
+        ctx.restore();
     }
 }

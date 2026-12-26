@@ -8,24 +8,66 @@ Item {
     id: root
 
     readonly property bool collapsed: bridge.collapsed
-    readonly property string popup: bridge.popupOpen        // "" | "color" | "brush" | "menu"
+    readonly property string popup: bridge.popupOpen        // "" | "color" | "brush" | "menu" | "settings"
     readonly property bool slideshow: bridge.slideshow
+    // UI-5: panel transition state. `shownPopup` stays on the exiting panel for
+    // durExit so the fade-out is not clipped by an immediate window resize.
+    property string shownPopup: ""
+    property bool popupClosing: false
+    readonly property bool popupOpening: root.popup !== "" && !root.popupClosing
+
+    onPopupChanged: {
+        if (root.popup !== "") {
+            popupCloseTimer.stop()
+            root.popupClosing = false
+            root.shownPopup = root.popup
+        } else if (root.shownPopup !== "") {
+            root.popupClosing = true
+            popupCloseTimer.restart()
+        }
+    }
+    onCollapsedChanged: {
+        if (root.collapsed) {
+            popupCloseTimer.stop()
+            root.shownPopup = ""
+            root.popupClosing = false
+        }
+    }
+    Timer {
+        id: popupCloseTimer
+        interval: WgrTheme.durExit
+        repeat: false
+        onTriggered: {
+            if (root.popup === "") {
+                root.shownPopup = ""
+                root.popupClosing = false
+            }
+        }
+    }
 
     // 容器窗口目标尺寸（QmlToolbar C++ 端读取并 resize 窗口）
     // pill 高 56 + 底部阴影边距 14 + 顶部余量 6 = 76；弹层高度另计
     readonly property int pillH: 76
-    readonly property int popupH: popup === "color" ? 180
-                                 : popup === "brush" ? 208
-                                 : popup === "settings" ? 432
+    readonly property int popupH: root.shownPopup === "color" ? 180
+                                 : root.shownPopup === "brush" ? 208
+                                 : root.shownPopup === "settings" ? 432
                                  : (root.slideshow ? 124 : 204)
-    width: collapsed ? 96 : (popup === "settings" ? 656 : 640)
-    height: collapsed ? 16 : (popup === ""
+    width: collapsed ? 96 : (root.shownPopup === "settings" ? 656 : 640)
+    height: collapsed ? 16 : (root.shownPopup === ""
                               ? (root.slideshow ? 124 : pillH)
                               : pillH + popupH)
     // 放映态 pill 更宽，容纳 "退出放映" 按钮而不溢出
     readonly property int toolbarWidth: root.slideshow ? 592 : 544
 
     function closeAll() { bridge.closePopup() }
+    function togglePopup(name) {
+        if (root.popup === name) {
+            root.closeAll()
+            return
+        }
+        root.closeAll()
+        bridge.openPopup(name)
+    }
 
     // UI-4：向宿主上报当前可见玻璃面板的矩形（相对 root 逻辑坐标），
     // 宿主用它们驱动 GlassBackdropWindow 的多区域 GPU 合成。
@@ -48,6 +90,7 @@ Item {
     // ---- 主题双向同步：WgrTheme.dark 为 QML 视觉唯一来源，bridge.darkMode 为宿主持久化通道 ----
     Component.onCompleted: {
         WgrTheme.dark = bridge.darkMode
+        if (bridge.popupOpen !== "") root.shownPopup = bridge.popupOpen
         Qt.callLater(root.reportGlassRegions)
     }
     Connections {
@@ -78,12 +121,19 @@ Item {
         TapHandler { onTapped: bridge.expandRequested() }
     }
 
-    // ---- 弹层（锚定 pill 上方，窗口增高时可见） ----
+    // ---- 弹层（锚定 pill 上方，窗口增高时可见；UI-5 统一淡入/淡出） ----
     WgrColorPicker {
         id: colorPopup
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
-        visible: root.popup === "color" && !root.collapsed
+        visible: root.shownPopup === "color" && !root.collapsed
+        opacity: root.popup === "color" && root.popupOpening ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.popupOpening ? WgrTheme.durPanel : WgrTheme.durExit
+                easing.type: root.popupOpening ? Easing.OutCubic : Easing.InCubic
+            }
+        }
         liveBackdrop: bridge.liveBackdrop
         currentColor: bridge.currentColor
         showOpacity: false            // 生产 Overlay 无墨迹透明度属性，该行隐藏
@@ -94,7 +144,14 @@ Item {
         id: brushPopup
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
-        visible: root.popup === "brush" && !root.collapsed
+        visible: root.shownPopup === "brush" && !root.collapsed
+        opacity: root.popup === "brush" && root.popupOpening ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.popupOpening ? WgrTheme.durPanel : WgrTheme.durExit
+                easing.type: root.popupOpening ? Easing.OutCubic : Easing.InCubic
+            }
+        }
         liveBackdrop: bridge.liveBackdrop
         brushWidth: bridge.brushWidth
         brushColor: bridge.currentColor
@@ -107,7 +164,14 @@ Item {
         id: menuPopup
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
-        visible: root.popup === "menu" && !root.collapsed
+        visible: root.shownPopup === "menu" && !root.collapsed
+        opacity: root.popup === "menu" && root.popupOpening ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.popupOpening ? WgrTheme.durPanel : WgrTheme.durExit
+                easing.type: root.popupOpening ? Easing.OutCubic : Easing.InCubic
+            }
+        }
         liveBackdrop: bridge.liveBackdrop
         onItemClicked: (action) => {
             if (action === "退出 WGR") { root.closeAll(); bridge.quitRequested() }
@@ -119,25 +183,33 @@ Item {
         }
     }
 
-    // ---- 设置中心弹层（菜单"设置"进入，4 页卡片） ----
+    // ---- 设置中心弹层（菜单"设置"进入，6 页卡片） ----
     WgrSettings {
         id: settingsPopup
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
-        visible: root.popup === "settings" && !root.collapsed
+        visible: root.shownPopup === "settings" && !root.collapsed
+        opacity: root.popup === "settings" && root.popupOpening ? 1 : 0
+        Behavior on opacity {
+            NumberAnimation {
+                duration: root.popupOpening ? WgrTheme.durPanel : WgrTheme.durExit
+                easing.type: root.popupOpening ? Easing.OutCubic : Easing.InCubic
+            }
+        }
         backdropSource: null           // 与工具栏一致：生产无 QML 内部背景源，玻璃自动降级
         liveBackdrop: bridge.liveBackdrop
         liveGlass: bridge.liveBackdrop
         versionText: bridge.appVersion
-        buildLabel: "Settings-2"
+        buildLabel: "UI-5"
+        buildChip: "UI-5 候选"
     }
 
-    // ---- 放映页码翻页 chip（pill 上方居中，仅放映模式显示） ----
+    // ---- 放映页码翻页 chip（pill 上方居中，仅放映模式且无弹层时显示） ----
     WgrGlassPanel {
         id: pageChip
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
-        visible: root.slideshow && root.popup === "" && !root.collapsed
+        visible: root.slideshow && root.shownPopup === "" && !root.collapsed
         width: 204; height: 36; radius: WgrTheme.rBar
         backdropSource: null
         liveBackdrop: bridge.liveBackdrop
@@ -206,14 +278,15 @@ Item {
         canUndo: bridge.canUndo
         canRedo: bridge.canRedo
         slideshow: root.slideshow
+        openPopup: root.popup
 
         onToolRequested: (t) => { bridge.qmlTool = t }
         onUndoRequested: bridge.undoRequested()
         onRedoRequested: bridge.redoRequested()
         onClearRequested: bridge.clearRequested()
-        onColorRequested: { root.closeAll(); bridge.openPopup("color") }
-        onBrushRequested: { root.closeAll(); bridge.openPopup("brush") }
-        onMenuRequested: { root.closeAll(); bridge.openPopup("menu") }
+        onColorRequested: root.togglePopup("color")
+        onBrushRequested: root.togglePopup("brush")
+        onMenuRequested: root.togglePopup("menu")
         onCollapseRequested: bridge.collapseRequested()
         onExitShowRequested: { root.closeAll(); bridge.exitShowRequested() }
     }

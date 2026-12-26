@@ -9,6 +9,13 @@ Item {
     signal toggled()
 
     width: 39; height: 24
+    scale: tap.pressed ? 0.96 : 1.0
+    Behavior on scale {
+        NumberAnimation {
+            duration: tap.pressed ? WgrTheme.durPress : WgrTheme.durHover
+            easing.type: Easing.OutCubic
+        }
+    }
 
     Rectangle {
         id: halo

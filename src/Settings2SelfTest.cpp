@@ -488,8 +488,8 @@ bool Settings2SelfTest::testStartupAndOpen() {
             && findText(QStringLiteral("批注")) && findText(QStringLiteral("手势"))
             && findText(QStringLiteral("快捷键")) && findText(QStringLiteral("关于")),
         QStringLiteral("六个设置导航项全部可见（通用/外观/批注/手势/快捷键/关于）"));
-    rec(findText(QStringLiteral("Settings-2 候选")) != nullptr,
-        QStringLiteral("版本条如实标注 Settings-2 候选"));
+    rec(findText(QStringLiteral("UI-5 候选")) != nullptr,
+        QStringLiteral("版本条如实标注 UI-5 候选"));
 
     // 深色基线六页截图（实际候选进程渲染 + 中性复杂底合成）
     captureTour(QStringLiteral("dark"));

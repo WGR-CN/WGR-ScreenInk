@@ -17,7 +17,11 @@ Item {
     width: 40; height: 40
     opacity: enabled ? 1.0 : 0.55
 
-    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+    HoverHandler {
+        id: hover
+        enabled: root.enabled
+        cursorShape: root.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+    }
 
     // tactile glass surface (34x34 centred inside the 40x40 hit target)
     Rectangle {
@@ -25,18 +29,20 @@ Item {
         anchors.centerIn: parent
         width: 34; height: 34
         radius: WgrTheme.rControl
-        color: root.checked
+        readonly property bool hovered: root.enabled && hover.hovered
+        readonly property bool pressed: root.enabled && press.pressed
+        color: root.checked && root.enabled
                ? WgrTheme.t.accentSoft
-               : (root.danger && (press.pressed || hover.hovered)
+               : (root.danger && (pressed || hovered)
                   ? WgrTheme.t.dangerSoft
-                  : (press.pressed ? WgrTheme.t.rowPress
-                                   : (hover.hovered ? WgrTheme.t.rowHover : "transparent")))
-        border.width: (root.checked || hover.hovered) ? 1 : 0
+                  : (pressed ? WgrTheme.t.rowPress
+                             : (hovered ? WgrTheme.t.rowHover : "transparent")))
+        border.width: (root.checked || hovered) && root.enabled ? 1 : 0
         border.color: root.checked
                       ? (root.danger ? WgrTheme.t.dangerBorder : WgrTheme.t.accentBorder)
                       : (root.danger ? WgrTheme.t.dangerBorder : WgrTheme.t.glassRimSide)
-        opacity: (root.checked || hover.hovered || press.pressed) ? 1 : 0
-        scale: press.pressed ? 0.93 : (hover.hovered ? 1.03 : 1.0)
+        opacity: root.enabled && (root.checked || hovered || pressed) ? 1 : 0
+        scale: pressed ? 0.93 : (hovered ? 1.03 : 1.0)
 
         Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
         Behavior on border.color { ColorAnimation { duration: WgrTheme.durHover } }
@@ -53,7 +59,7 @@ Item {
             anchors.fill: parent
             anchors.margins: 1
             radius: Math.max(0, parent.radius - 1)
-            visible: root.checked || hover.hovered
+            visible: root.enabled && (root.checked || surface.hovered)
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, WgrTheme.dark ? 0.16 : 0.50) }
                 GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0) }
@@ -71,7 +77,7 @@ Item {
                              : ((hover.hovered && !root.checked && !root.danger)
                                 ? WgrTheme.t.text : root.iconColor)
         active: root.checked
-        scale: press.pressed ? 0.9 : (hover.hovered ? 1.05 : 1.0)
+        scale: root.enabled && press.pressed ? 0.9 : (root.enabled && hover.hovered ? 1.05 : 1.0)
         Behavior on scale {
             NumberAnimation {
                 duration: press.pressed ? WgrTheme.durPress : WgrTheme.durHover

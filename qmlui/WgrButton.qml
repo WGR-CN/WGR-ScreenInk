@@ -8,6 +8,8 @@ Item {
     property bool primary: false
     property bool danger: false
     property bool interactive: true
+    readonly property bool hovered: root.interactive && hover.hovered
+    readonly property bool pressed: root.interactive && press.pressed
     signal clicked()
 
     width: Math.max(72, label.implicitWidth + 24)
@@ -25,17 +27,20 @@ Item {
         anchors.fill: parent
         radius: WgrTheme.rControl
         color: root.danger
-               ? (hover.hovered ? Qt.rgba(WgrTheme.t.danger.r, WgrTheme.t.danger.g, WgrTheme.t.danger.b, 0.20)
-                                : WgrTheme.t.dangerSoft)
+               ? (root.pressed ? Qt.rgba(WgrTheme.t.danger.r, WgrTheme.t.danger.g, WgrTheme.t.danger.b, 0.28)
+                               : (root.hovered ? Qt.rgba(WgrTheme.t.danger.r, WgrTheme.t.danger.g, WgrTheme.t.danger.b, 0.20)
+                                               : WgrTheme.t.dangerSoft))
                : (root.primary
-                  ? (hover.hovered ? WgrTheme.t.accentHalo : WgrTheme.t.accentSoft)
-                  : (hover.hovered ? WgrTheme.t.rowHover : WgrTheme.t.surfaceInset))
+                  ? (root.pressed ? WgrTheme.t.rowPress
+                                  : (root.hovered ? WgrTheme.t.accentHalo : WgrTheme.t.accentSoft))
+                  : (root.pressed ? WgrTheme.t.rowPress
+                                  : (root.hovered ? WgrTheme.t.rowHover : WgrTheme.t.surfaceInset)))
         border.width: 1
         border.color: root.danger
                       ? WgrTheme.t.dangerBorder
                       : (root.primary ? WgrTheme.t.accentBorder
-                                      : (hover.hovered ? WgrTheme.t.glassOutlineStrong
-                                                       : WgrTheme.t.groupBorder))
+                                      : (root.hovered ? WgrTheme.t.glassOutlineStrong
+                                                      : WgrTheme.t.groupBorder))
         Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
         Behavior on border.color { ColorAnimation { duration: WgrTheme.durHover } }
 
@@ -64,7 +69,7 @@ Item {
                            : (root.primary ? WgrTheme.t.accentInk : WgrTheme.t.text)
     }
 
-    HoverHandler { id: hover; cursorShape: root.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor }
+    HoverHandler { id: hover; enabled: root.interactive; cursorShape: Qt.PointingHandCursor }
     TapHandler {
         id: press
         enabled: root.interactive

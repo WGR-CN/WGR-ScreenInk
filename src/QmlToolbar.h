@@ -116,7 +116,7 @@ private:
     qreal m_anchorBottom = 0;               // pill 视觉底缘的屏幕 y（place* 更新）
     bool m_collapsed = false;
     bool m_slideshow = false;
-    bool m_lightMode = false;               // 收起箭头配色跟随系统主题（一次读取）
+    bool m_lightMode = false;               // 收起箭头配色跟随 WGR ui/theme（UI-5）
     QAbstractAnimation *m_anim = nullptr;   // 窗口展开/收起动效（UI-2）
     QRect m_animTargetRect;
     class EdgeHandle;
