@@ -5,9 +5,11 @@
 // 窗口几何：容器窗口尺寸随 QML 状态（pill / 弹层展开 / 收起细条）变化，
 // pill 视觉底缘锚点固定，弹层向上扩展，透明区域始终不遮挡桌面。
 #include <QColor>
+#include <QRect>
 #include <QWidget>
 #include "Common.h"
 
+class QAbstractAnimation;
 class QQuickWidget;
 class WgrBridge;
 
@@ -58,12 +60,17 @@ private:
     void syncWindowGeometry();              // 依据 QML 根尺寸 + 底缘锚点摆放窗口
     int pillBottomOffset() const;           // pill 视觉底缘在窗口内的偏移
     void updateHandlesGeometry();           // 两侧收起箭头贴屏幕左右边缘垂直居中
+    void stopAnim();                        // 停止进行中的展开/收起动效
+    void showHandlesAnimated();             // 两侧贴边箭头淡入
+    void finishCollapse();                  // 收起动效完成后的最终状态
     QQuickWidget *m_view = nullptr;
     WgrBridge *m_bridge = nullptr;
     qreal m_anchorBottom = 0;               // pill 视觉底缘的屏幕 y（place* 更新）
     bool m_collapsed = false;
     bool m_slideshow = false;
     bool m_lightMode = false;               // 收起箭头配色跟随系统主题（一次读取）
+    QAbstractAnimation *m_anim = nullptr;   // 窗口展开/收起动效（UI-2）
+    QRect m_animTargetRect;
     class EdgeHandle;
     EdgeHandle *m_leftHandle = nullptr;
     EdgeHandle *m_rightHandle = nullptr;

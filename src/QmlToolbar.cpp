@@ -2,9 +2,13 @@
 #include "QmlToolbar.h"
 #include "WgrBridge.h"
 
+#include <QAbstractAnimation>
+#include <QEnterEvent>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QLinearGradient>
 #include <QPainter>
+#include <QParallelAnimationGroup>
 #include <QPropertyAnimation>
 #include <QQuickItem>
 #include <QQmlContext>
@@ -68,28 +72,82 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF r = rect();
-        // 贴边胶囊底板：朝屏幕边缘一侧为直角，朝内一侧圆角
-        const qreal rad = 9;
-        QColor bg = m_lightMode ? QColor(255, 255, 255, 215) : QColor(28, 30, 34, 215);
-        QColor fg = m_lightMode ? QColor(26, 29, 33, 230) : QColor(240, 242, 245, 235);
+        const qreal rad = 9.0;
+        // UI-2 Liquid Glass edge handle: vertical glass gradient + rim light + chevron.
+        const QRectF body = r.adjusted(1.0, 1.0, -1.0, -1.0);
         QPainterPath path;
-        path.addRoundedRect(r, rad, rad);
+        path.addRoundedRect(body, rad, rad);
+
+        QLinearGradient bg(0, 0, 0, height());
+        if (m_lightMode) {
+            bg.setColorAt(0.0, QColor(255, 255, 255, 246));
+            bg.setColorAt(0.55, QColor(248, 251, 252, 234));
+            bg.setColorAt(1.0, QColor(232, 239, 243, 228));
+        } else {
+            bg.setColorAt(0.0, QColor(58, 66, 76, 242));
+            bg.setColorAt(0.55, QColor(37, 43, 50, 234));
+            bg.setColorAt(1.0, QColor(22, 26, 31, 230));
+        }
         p.fillPath(path, bg);
-        // 向内箭头（三角）：左右两侧尖端均指向屏幕内侧
+
+        // soft top sheen clipped to the capsule
+        p.save();
+        p.setClipPath(path);
+        QLinearGradient sheen(0, 0, 0, 34);
+        sheen.setColorAt(0.0, m_lightMode ? QColor(255, 255, 255, 190)
+                                          : QColor(255, 255, 255, 40));
+        sheen.setColorAt(0.35, QColor(255, 255, 255, 0));
+        p.fillRect(QRectF(0, 0, width(), 34), sheen);
+        if (m_hover)
+            p.fillRect(QRectF(0, 0, width(), height()),
+                       m_lightMode ? QColor(14, 156, 148, 22)
+                                   : QColor(45, 212, 200, 26));
+        p.restore();
+
+        // outer hairline + inner specular rim
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(m_lightMode ? QColor(15, 23, 42, 38) : QColor(255, 255, 255, 42), 1.0));
+        p.drawPath(path);
+        QPainterPath inner;
+        inner.addRoundedRect(body.adjusted(1.0, 1.0, -1.0, -1.0), rad - 1.0, rad - 1.0);
+        p.setPen(QPen(m_lightMode ? QColor(255, 255, 255, 160) : QColor(255, 255, 255, 38), 1.0));
+        p.drawPath(inner);
+
+        // inward chevron (left handle points right, right handle points left)
         const qreal cx = width() / 2.0, cy = height() / 2.0;
-        QPolygonF tri;
-        if (m_side == Left) tri << QPointF(cx + 4, cy - 9) << QPointF(cx - 4, cy) << QPointF(cx + 4, cy + 9);
-        else                tri << QPointF(cx - 4, cy - 9) << QPointF(cx + 4, cy) << QPointF(cx - 4, cy + 9);
-        p.setBrush(fg);
-        p.setPen(Qt::NoPen);
-        p.drawPolygon(tri);
+        const QColor accent = m_lightMode ? QColor(14, 156, 148) : QColor(45, 212, 200);
+        const QColor fg = m_hover ? accent
+                                  : (m_lightMode ? QColor(26, 29, 33, 238)
+                                                 : QColor(240, 243, 247, 238));
+        QPen pen(fg, 2.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        p.setPen(pen);
+        QPainterPath chevron;
+        if (m_side == Left) {
+            chevron.moveTo(cx - 2.4, cy - 6.4);
+            chevron.lineTo(cx + 2.8, cy);
+            chevron.lineTo(cx - 2.4, cy + 6.4);
+        } else {
+            chevron.moveTo(cx + 2.4, cy - 6.4);
+            chevron.lineTo(cx - 2.8, cy);
+            chevron.lineTo(cx + 2.4, cy + 6.4);
+        }
+        p.drawPath(chevron);
+
+        if (m_hover) {   // small accent tick at the center of the handle
+            p.setPen(Qt::NoPen);
+            p.setBrush(accent);
+            p.drawEllipse(QPointF(cx + (m_side == Left ? 5.0 : -5.0), cy), 1.6, 1.6);
+        }
     }
 
     void mousePressEvent(QMouseEvent *) override { if (onClicked) onClicked(); }
+    void enterEvent(QEnterEvent *e) override { m_hover = true; update(); QWidget::enterEvent(e); }
+    void leaveEvent(QEvent *e) override { m_hover = false; update(); QWidget::leaveEvent(e); }
 
 private:
     Side m_side;
     bool m_lightMode;
+    bool m_hover = false;
 };
 
 QmlToolbar::QmlToolbar(QWidget *parent)
@@ -160,6 +218,7 @@ QmlToolbar::QmlToolbar(QWidget *parent)
 }
 
 QmlToolbar::~QmlToolbar() {
+    stopAnim();
     // QML 绑定引用 bridge：先销毁 QML 场景再让 QObject 子对象析构，避免退出期空引用告警
     delete m_view;          // QQuickWidget 及其 QML 引擎先于 WgrBridge 析构
     m_view = nullptr;
@@ -208,16 +267,64 @@ void QmlToolbar::placeBottomEdge() {
     if (m_collapsed) updateHandlesGeometry();
 }
 
+void QmlToolbar::stopAnim() {
+    if (m_anim) {
+        m_anim->stop();
+        delete m_anim;
+        m_anim = nullptr;
+    }
+}
+
+void QmlToolbar::showHandlesAnimated() {
+    updateHandlesGeometry();
+    auto fadeIn = [](QWidget *w) {
+        if (!w) return;
+        w->setWindowOpacity(0.0);
+        w->show();
+        auto *a = new QPropertyAnimation(w, "windowOpacity", w);
+        a->setDuration(180);
+        a->setStartValue(0.0);
+        a->setEndValue(1.0);
+        a->setEasingCurve(QEasingCurve::OutCubic);
+        a->start(QAbstractAnimation::DeleteWhenStopped);
+    };
+    fadeIn(m_leftHandle);
+    fadeIn(m_rightHandle);
+}
+
+void QmlToolbar::finishCollapse() {
+    hide();
+    setWindowOpacity(1.0);
+    m_bridge->setCollapsed(true);       // 强制关闭弹层
+    showHandlesAnimated();              // 两侧贴边箭头淡入接管
+}
+
 void QmlToolbar::showAnimated() {
+    stopAnim();
     syncWindowGeometry();
-    // 底部中央淡入（200ms，与设计动效体系一致）
+    const QRect target = geometry();
     setWindowOpacity(0.0);
+    move(target.x(), target.y() + 8);
     show();
-    auto *anim = new QPropertyAnimation(this, "windowOpacity", this);
-    anim->setDuration(200);
-    anim->setStartValue(0.0);
-    anim->setEndValue(1.0);
-    anim->start(QAbstractAnimation::DeleteWhenStopped);
+    // 底部中央上滑 + 淡入（240ms，与 UI-2 设计动效体系一致）
+    auto *group = new QParallelAnimationGroup(this);
+    auto *fade = new QPropertyAnimation(this, "windowOpacity", group);
+    fade->setDuration(220);
+    fade->setStartValue(0.0);
+    fade->setEndValue(1.0);
+    fade->setEasingCurve(QEasingCurve::OutCubic);
+    auto *slide = new QPropertyAnimation(this, "pos", group);
+    slide->setDuration(240);
+    slide->setStartValue(QPoint(target.x(), target.y() + 8));
+    slide->setEndValue(target.topLeft());
+    slide->setEasingCurve(QEasingCurve::OutCubic);
+    m_animTargetRect = target;
+    m_anim = group;
+    connect(group, &QAbstractAnimation::finished, this, [this, group] {
+        if (m_anim == group) m_anim = nullptr;
+        setWindowOpacity(1.0);
+    });
+    group->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 void QmlToolbar::setSlideshowMode(bool on) {
@@ -230,29 +337,51 @@ void QmlToolbar::setSlideshowMode(bool on) {
 }
 
 void QmlToolbar::collapse() {
+    if (m_collapsed) return;
     m_collapsed = true;
-    m_bridge->setCollapsed(true);       // 强制关闭弹层
-    hide();                             // 工具栏窗口隐藏
-    updateHandlesGeometry();
-    m_leftHandle->show();               // 两侧贴边箭头接管
-    m_rightHandle->show();
+    stopAnim();
+    if (!isVisible()) {
+        finishCollapse();
+        return;
+    }
+    const QRect start = geometry();
+    m_animTargetRect = start;
+    const qreal startOpacity = windowOpacity() > 0.01 ? windowOpacity() : 1.0;
+    auto *group = new QParallelAnimationGroup(this);
+    auto *fade = new QPropertyAnimation(this, "windowOpacity", group);
+    fade->setDuration(140);
+    fade->setStartValue(startOpacity);
+    fade->setEndValue(0.0);
+    fade->setEasingCurve(QEasingCurve::InCubic);
+    auto *slide = new QPropertyAnimation(this, "pos", group);
+    slide->setDuration(140);
+    slide->setStartValue(start.topLeft());
+    slide->setEndValue(QPoint(start.x(), start.y() + 8));
+    slide->setEasingCurve(QEasingCurve::InCubic);
+    m_anim = group;
+    connect(group, &QAbstractAnimation::finished, this, [this, group] {
+        if (m_anim == group) m_anim = nullptr;
+        finishCollapse();
+    });
+    group->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 void QmlToolbar::expand() {
+    stopAnim();
     m_collapsed = false;
     m_bridge->setCollapsed(false);
     m_leftHandle->hide();
     m_rightHandle->hide();
-    showAnimated();                     // 底部中央淡入
+    setWindowOpacity(1.0);
+    showAnimated();                     // 底部中央上滑淡入
 }
 
 void QmlToolbar::showCollapsed() {
+    stopAnim();
     m_collapsed = true;
     m_bridge->setCollapsed(true);
     hide();
-    updateHandlesGeometry();
-    m_leftHandle->show();
-    m_rightHandle->show();
+    showHandlesAnimated();
 }
 
 void QmlToolbar::setAutostart(bool on) {
@@ -305,7 +434,16 @@ void QmlToolbar::syncWindowGeometry() {
     // pill 视觉底缘锚点固定：窗口顶 = 锚点 - pill 底在窗口内的偏移（弹层向上扩展，pill 不动）
     const int y = static_cast<int>(m_anchorBottom) - pillBottomOffset();
     const int x = s->geometry().center().x() - w / 2;
-    setGeometry(x, y, w, h);
+    const QRect target(x, y, w, h);
+    if (m_anim) {
+        // 动效进行中：若目标几何未变，保留上滑/淡入过程，不要打断 pos 动画；
+        // 若弹层/放映切换改变了目标几何，则立即落位（例如从收起态直接打开设置中心）。
+        if (target == m_animTargetRect)
+            return;
+        stopAnim();
+        setWindowOpacity(1.0);
+    }
+    setGeometry(target);
 }
 
 bool QmlToolbar::eventFilter(QObject *watched, QEvent *e) {

@@ -23,7 +23,7 @@ Item {
                               ? (root.slideshow ? 124 : pillH)
                               : pillH + popupH)
     // 放映态 pill 更宽，容纳 "退出放映" 按钮而不溢出
-    readonly property int toolbarWidth: root.slideshow ? 592 : 520
+    readonly property int toolbarWidth: root.slideshow ? 592 : 544
 
     function closeAll() { bridge.closePopup() }
 
@@ -31,7 +31,12 @@ Item {
     Rectangle {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom }
         width: 72; height: 8; radius: 4
-        color: WgrTheme.dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.26)
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: WgrTheme.dark ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(1, 1, 1, 0.90) }
+            GradientStop { position: 1.0; color: WgrTheme.dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.22) }
+        }
+        border.width: 1
+        border.color: WgrTheme.dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.12)
         visible: root.collapsed
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bridge.expandRequested() }
@@ -87,41 +92,58 @@ Item {
     }
 
     // ---- 放映页码翻页 chip（pill 上方居中，仅放映模式显示） ----
-    Rectangle {
+    WgrGlassPanel {
         id: pageChip
         z: 20
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: root.pillH + 4 }
         visible: root.slideshow && root.popup === "" && !root.collapsed
-        width: 190; height: 36; radius: WgrTheme.rBar
-        color: WgrTheme.t.surface
-        border.color: WgrTheme.t.stroke
+        width: 204; height: 36; radius: WgrTheme.rBar
+        backdropSource: null
+        shadowEnabled: true
+
         Row {
             anchors.centerIn: parent
-            spacing: WgrTheme.md
+            spacing: WgrTheme.lg
+
             Text {
+                id: prevPage
                 text: "◀"
-                font { family: WgrTheme.fontFamily; pixelSize: 14 }
-                color: WgrTheme.t.textDim
+                font { family: WgrTheme.fontFamily; pixelSize: 13 }
+                color: prevHit.containsMouse ? WgrTheme.t.accent : WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
+                Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
                 MouseArea {
-                    anchors.fill: parent; anchors.margins: -6
+                    id: prevHit
+                    anchors.fill: parent; anchors.margins: -8
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: bridge.pageFlipRequested(-1)
                 }
             }
-            Text {
-                text: bridge.pageTotal > 0 ? (bridge.pageCurrent + " / " + bridge.pageTotal) : "—"
-                font { family: WgrTheme.monoFamily; pixelSize: 13 }
-                color: WgrTheme.t.text
+            Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
+                width: 78; height: 24; radius: WgrTheme.rPill
+                color: WgrTheme.t.surfaceInset
+                border.width: 1
+                border.color: WgrTheme.t.groupBorder
+                Text {
+                    anchors.centerIn: parent
+                    text: bridge.pageTotal > 0 ? (bridge.pageCurrent + " / " + bridge.pageTotal) : "—"
+                    font { family: WgrTheme.monoFamily; pixelSize: 13; weight: Font.DemiBold }
+                    color: WgrTheme.t.text
+                }
             }
             Text {
+                id: nextPage
                 text: "▶"
-                font { family: WgrTheme.fontFamily; pixelSize: 14 }
-                color: WgrTheme.t.textDim
+                font { family: WgrTheme.fontFamily; pixelSize: 13 }
+                color: nextHit.containsMouse ? WgrTheme.t.accent : WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
+                Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
                 MouseArea {
-                    anchors.fill: parent; anchors.margins: -6
+                    id: nextHit
+                    anchors.fill: parent; anchors.margins: -8
+                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: bridge.pageFlipRequested(1)
                 }
@@ -136,7 +158,7 @@ Item {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 10 }
         visible: !root.collapsed
         width: root.toolbarWidth
-        backdropSource: null            // 生产：无 QML 内部背景源，玻璃面板自动降级为 tint+噪点
+        backdropSource: null            // 生产：无 QML 内部背景源，玻璃面板自动降级
         currentTool: bridge.qmlTool
         canUndo: bridge.canUndo
         canRedo: bridge.canRedo

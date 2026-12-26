@@ -1,7 +1,8 @@
 import QtQuick
 
-// WGR modern toolbar: pill glass bar, sliding selection indicator,
-// popovers for color / brush / settings / overflow menu.
+// WGR modern toolbar (UI-2): liquid-glass pill with four tactile grouped
+// capsules: tools / history / styles / dismiss. All controls keep 40x40 touch
+// targets while their visual surfaces float on a lighter 34x34 layer.
 WgrGlassPanel {
     id: root
 
@@ -22,102 +23,127 @@ WgrGlassPanel {
     height: 56
     radius: WgrTheme.rBar
 
+    component GroupCapsule: Item {
+        id: capsule
+        property alias spacing: row.spacing
+        default property alias content: row.data
+        height: 44
+        width: row.width + 8
+
+        Rectangle {
+            anchors.fill: parent
+            radius: WgrTheme.rPanel
+            color: WgrTheme.t.groupFill
+            border.width: 1
+            border.color: WgrTheme.t.groupBorder
+            opacity: 0.9
+        }
+        Rectangle {   // subtle top edge sheen on each capsule
+            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+            anchors.leftMargin: 10; anchors.rightMargin: 10; anchors.topMargin: 1
+            height: 1
+            color: WgrTheme.t.glassRimSide
+            opacity: 0.45
+        }
+        Row {
+            id: row
+            anchors.centerIn: parent
+            spacing: 2
+        }
+    }
+
     Row {
-        anchors.verticalCenter: parent.verticalCenter
-        x: (parent.width - width) / 2
-        spacing: 2
+        anchors.centerIn: parent
+        spacing: WgrTheme.sm
 
-        WgrToolButton {
-            icon: "pen"; tip: "画笔"; checked: root.currentTool === 0
-            onClicked: root.toolRequested(0)
-        }
-        WgrToolButton {
-            icon: "highlighter"; tip: "荧光笔"; checked: root.currentTool === 1
-            onClicked: root.toolRequested(1)
-        }
-        WgrToolButton {
-            icon: "cursor"; tip: "箭头"; checked: root.currentTool === 2
-            onClicked: root.toolRequested(2)
-        }
-        WgrToolButton {
-            icon: "eraser"; tip: "橡皮"; checked: root.currentTool === 3
-            onClicked: root.toolRequested(3)
-        }
-
-        Item { width: WgrTheme.sm; height: 1 }
-
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 1; height: 24
-            color: WgrTheme.t.stroke
-            opacity: 0.8
-        }
-
-        Item { width: WgrTheme.sm; height: 1 }
-
-        WgrToolButton {
-            icon: "undo"; checked: false
-            enabled: root.canUndo
-            iconColor: enabled ? WgrTheme.t.textDim : Qt.rgba(WgrTheme.t.textDim.r, WgrTheme.t.textDim.g, WgrTheme.t.textDim.b, 0.35)
-            onClicked: root.undoRequested()
-        }
-        WgrToolButton {
-            icon: "redo"; checked: false
-            enabled: root.canRedo
-            iconColor: enabled ? WgrTheme.t.textDim : Qt.rgba(WgrTheme.t.textDim.r, WgrTheme.t.textDim.g, WgrTheme.t.textDim.b, 0.35)
-            onClicked: root.redoRequested()
-        }
-        WgrToolButton {
-            icon: "clear"
-            iconColor: WgrTheme.t.danger
-            onClicked: root.clearRequested()
-        }
-
-        Item { width: WgrTheme.sm; height: 1 }
-
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 1; height: 24
-            color: WgrTheme.t.stroke
-            opacity: 0.8
-        }
-
-        Item { width: WgrTheme.sm; height: 1 }
-
-        WgrToolButton { icon: "palette"; tip: "批注颜色"; onClicked: root.colorRequested() }
-        WgrToolButton { icon: "settings"; tip: "笔刷设置"; onClicked: root.brushRequested() }
-        WgrToolButton { icon: "dots"; tip: "更多功能"; onClicked: root.menuRequested() }
-
-        Item { width: WgrTheme.sm; height: 1 }
-
-        Rectangle {
-            anchors.verticalCenter: parent.verticalCenter
-            width: 1; height: 24
-            color: WgrTheme.t.stroke
-            opacity: 0.8
-        }
-
-        Item { width: WgrTheme.sm; height: 1 }
-
-        // 同位替换：普通模式 = 收起；放映模式 = 退出放映（红色文字）
-        WgrToolButton {
-            icon: "close"; tip: "收起工具栏"
-            visible: !root.slideshow
-            onClicked: root.collapseRequested()
-        }
-        Rectangle {
-            width: 96; height: 36; radius: WgrTheme.rBar
-            visible: root.slideshow
-            color: Qt.rgba(WgrTheme.t.danger.r, WgrTheme.t.danger.g, WgrTheme.t.danger.b, 0.16)
-            anchors.verticalCenter: parent.verticalCenter
-            Text {
-                anchors.centerIn: parent
-                text: "退出放映"
-                font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
-                color: WgrTheme.t.danger
+        // ---- 1. annotation tools ----
+        GroupCapsule {
+            WgrToolButton {
+                icon: "pen"; tip: "画笔"; checked: root.currentTool === 0
+                onClicked: root.toolRequested(0)
             }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.exitShowRequested() }
+            WgrToolButton {
+                icon: "highlighter"; tip: "荧光笔"; checked: root.currentTool === 1
+                onClicked: root.toolRequested(1)
+            }
+            WgrToolButton {
+                icon: "cursor"; tip: "箭头"; checked: root.currentTool === 2
+                onClicked: root.toolRequested(2)
+            }
+            WgrToolButton {
+                icon: "eraser"; tip: "橡皮"; checked: root.currentTool === 3
+                onClicked: root.toolRequested(3)
+            }
+        }
+
+        // ---- 2. history & clear ----
+        GroupCapsule {
+            WgrToolButton {
+                icon: "undo"; checked: false
+                enabled: root.canUndo
+                onClicked: root.undoRequested()
+            }
+            WgrToolButton {
+                icon: "redo"; checked: false
+                enabled: root.canRedo
+                onClicked: root.redoRequested()
+            }
+            WgrToolButton {
+                icon: "clear"; danger: true
+                onClicked: root.clearRequested()
+            }
+        }
+
+        // ---- 3. color / brush / menu ----
+        GroupCapsule {
+            WgrToolButton { icon: "palette"; tip: "批注颜色"; onClicked: root.colorRequested() }
+            WgrToolButton { icon: "settings"; tip: "笔刷设置"; onClicked: root.brushRequested() }
+            WgrToolButton { icon: "dots"; tip: "更多功能"; onClicked: root.menuRequested() }
+        }
+
+        // ---- 4. dismiss / exit slideshow ----
+        GroupCapsule {
+            WgrToolButton {
+                icon: "close"; tip: "收起工具栏"
+                visible: !root.slideshow
+                onClicked: root.collapseRequested()
+            }
+            Item {
+                width: 96; height: 36
+                visible: root.slideshow
+                Rectangle {
+                    id: exitSurface
+                    anchors.fill: parent
+                    radius: WgrTheme.rPanel
+                    color: exitPress.pressed ? Qt.rgba(WgrTheme.t.danger.r, WgrTheme.t.danger.g,
+                                                       WgrTheme.t.danger.b, 0.24)
+                                             : (exitHover.hovered
+                                                ? Qt.rgba(WgrTheme.t.danger.r, WgrTheme.t.danger.g,
+                                                          WgrTheme.t.danger.b, 0.20)
+                                                : Qt.rgba(WgrTheme.t.danger.r, WgrTheme.t.danger.g,
+                                                          WgrTheme.t.danger.b, 0.13))
+                    border.width: 1
+                    border.color: WgrTheme.t.dangerBorder
+                    scale: exitPress.pressed ? 0.96 : 1.0
+                    Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
+                    Behavior on scale { NumberAnimation { duration: WgrTheme.durPress } }
+                    Rectangle {
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                        anchors.leftMargin: 12; anchors.rightMargin: 12; anchors.topMargin: 1
+                        height: 1
+                        color: Qt.rgba(1, 1, 1, WgrTheme.dark ? 0.14 : 0.45)
+                        opacity: 0.8
+                    }
+                }
+                Text {
+                    anchors.centerIn: parent
+                    text: "退出放映"
+                    font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
+                    color: WgrTheme.t.danger
+                }
+                HoverHandler { id: exitHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { id: exitPress; onTapped: root.exitShowRequested() }
+            }
         }
     }
 }

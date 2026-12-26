@@ -1,11 +1,12 @@
 import QtQuick
 import QtQuick.Effects
 
-// WGR glass material: REAL background blur via ShaderEffectSource +
-// MultiEffect (GPU gaussian). Never a fake QSS translucency.
-// Layers: backdrop snapshot -> blur -> tint -> noise grain -> rounded mask.
-// Rounded clipping uses an inline signed-distance ShaderEffect so we do not
-// need the Qt5Compat module (fewer runtime deps than RinUI requires).
+// WGR Liquid Glass material (UI-2).
+// Layers: backend blur hook (kept for embedded backdrops) -> base tint ->
+// vertical specular gradient -> brand aura -> top rim light -> grain -> content,
+// wrapped by an outer hairline and soft layered shadow.
+// When backdropSource is null (production), the tint/gradient path renders as a
+// self-contained translucent material without any black fallback.
 Item {
     id: root
 
@@ -23,18 +24,18 @@ Item {
     property real blurMax: 48
     property real downsample: 0.5
     property color tint: WgrTheme.t.glassTint
-    property real noiseOpacity: WgrTheme.dark ? 0.05 : 0.035
+    property real noiseOpacity: WgrTheme.dark ? 0.045 : 0.03
     property real radius: WgrTheme.rGlass
     property bool live: true          // freeze when static (frame discipline)
     property bool showOutline: true
+    property bool shadowEnabled: true
+    property real shadowOpacity: WgrTheme.dark ? 1.0 : 0.85
     default property alias content: contentArea.data
 
     // Geometry proxy properties: mapToItem() is a JS call whose result QML
     // bindings do NOT track, so the mapped origin would otherwise be evaluated
     // once before layout and never refresh. Reading the tracked proxies inside
     // the binding forces re-evaluation whenever the panel lands or resizes.
-    // mapToItem(target, 0, 0) maps the panel ORIGIN (local 0,0) into the
-    // backdrop's coordinate system - never pass scene coordinates as args.
     readonly property real _geoX: root.x
     readonly property real _geoY: root.y
     readonly property point mappedOrigin: {
@@ -49,8 +50,7 @@ Item {
         id: snapshot
         visible: false
         sourceItem: null   // assigned imperatively by onBackdropSourceChanged
-        recursive: false   // no self-reference in the backdrop subtree; avoids
-                           // software-renderer recursive-texture ghosting
+        recursive: false
         live: root.live
         textureSize: Qt.size(Math.max(2, root.width * root.downsample),
                              Math.max(2, root.height * root.downsample))
@@ -58,14 +58,40 @@ Item {
                             root.width, root.height)
     }
 
-    // glass body. No shader mask for now: blur layer stays rectangular and
-    // the rounded tint + hairline outline carry the pill shape. A qsb-compiled
-    // SDF mask (or Qt5Compat) is the production-grade upgrade path.
+    // ---- soft layered ambient shadow (drawn in the transparent window margin) ----
+    Rectangle {
+        visible: root.shadowEnabled
+        anchors.fill: parent
+        anchors.leftMargin: -6; anchors.rightMargin: -6
+        anchors.topMargin: -2; anchors.bottomMargin: -10
+        radius: root.radius + 6
+        color: WgrTheme.t.glassShadowSoft
+        opacity: 0.30 * root.shadowOpacity * WgrTheme.t.shadowBoost
+    }
+    Rectangle {
+        visible: root.shadowEnabled
+        anchors.fill: parent
+        anchors.leftMargin: -3; anchors.rightMargin: -3
+        anchors.topMargin: -1; anchors.bottomMargin: -6
+        radius: root.radius + 3
+        color: WgrTheme.t.glassShadow
+        opacity: 0.30 * root.shadowOpacity
+    }
+    Rectangle {
+        visible: root.shadowEnabled
+        anchors.fill: parent
+        anchors.leftMargin: -1; anchors.rightMargin: -1
+        anchors.topMargin: 1; anchors.bottomMargin: -3
+        radius: root.radius + 1
+        color: WgrTheme.t.glassShadow
+        opacity: 0.34 * root.shadowOpacity
+    }
+
     Item {
         id: body
         anchors.fill: parent
 
-        // blurred backdrop (rectangular - edge softened by blur + tint)
+        // blurred backdrop (kept for when a real backdrop item is supplied)
         // autoPadding disabled: on thin panels (toolbar pill 56px) the auto
         // padding (blur radius ~30px) exceeded the item height and Qt 6.8.3
         // silently skipped rendering the whole effect.
@@ -79,11 +105,50 @@ Item {
             saturation: 0.06
         }
 
-        // tint wash
+        // base frosted tint (tested by QA; must remain theme-driven)
         Rectangle {
             anchors.fill: parent
             radius: root.radius
             color: root.tint
+        }
+
+        // vertical liquid-glass gradient: lit top -> clear middle -> weighted base
+        Rectangle {
+            anchors.fill: parent
+            radius: root.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: WgrTheme.t.glassSheenTop }
+                GradientStop { position: 0.42; color: WgrTheme.t.glassSheenMid }
+                GradientStop { position: 1.0; color: WgrTheme.t.glassShadeBottom }
+            }
+        }
+
+        // subtle brand aura breathing from the top edge (WGR teal)
+        Rectangle {
+            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+            height: Math.min(48, parent.height * 0.62)
+            radius: root.radius
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: WgrTheme.t.glassAccentAura }
+                GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0) }
+            }
+            opacity: 0.75
+        }
+
+        // top specular rim: bright centre fading into the corners
+        Rectangle {
+            anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+            anchors.leftMargin: Math.max(10, root.radius * 0.7)
+            anchors.rightMargin: Math.max(10, root.radius * 0.7)
+            anchors.topMargin: 1
+            height: 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.5; color: WgrTheme.t.glassRimTop }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+            opacity: 0.9
         }
 
         // fine noise grain (static, repainted only on theme change)
@@ -95,7 +160,7 @@ Item {
                 const ctx = getContext("2d");
                 ctx.clearRect(0, 0, width, height);
                 ctx.fillStyle = WgrTheme.dark ? "#FFFFFF" : "#000000";
-                for (let i = 0; i < 240; ++i) {
+                for (let i = 0; i < 220; ++i) {
                     ctx.globalAlpha = Math.random() * 0.5 + 0.25;
                     ctx.fillRect(Math.random() * width,
                                  Math.random() * height, 1, 1);
@@ -115,14 +180,23 @@ Item {
         }
     }
 
-    // hairline outline
+    // outer hairline + inner lens rim
     Rectangle {
         visible: root.showOutline
         anchors.fill: parent
         radius: root.radius
         color: "transparent"
-        border.color: WgrTheme.t.stroke
+        border.color: WgrTheme.t.glassOutline
         border.width: 1
-        opacity: 0.7
+    }
+    Rectangle {
+        visible: root.showOutline
+        anchors.fill: parent
+        anchors.margins: 1
+        radius: Math.max(0, root.radius - 1)
+        color: "transparent"
+        border.color: WgrTheme.t.glassRimSide
+        border.width: 1
+        opacity: 0.55
     }
 }
