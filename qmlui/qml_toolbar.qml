@@ -56,7 +56,7 @@ Item {
     readonly property int popupH: root.shownPopup === "color" ? 180
                                  : root.shownPopup === "brush" ? 208
                                  : root.shownPopup === "settings" ? 432
-                                 : 204
+                                 : 164
     width: collapsed ? 96 : (root.shownPopup === "settings" ? 656 : 640)
     height: collapsed ? 16 : (root.shownPopup === "" ? baseH : baseH + popupH)
     // 放映态 pill 更宽，容纳 "退出放映" 按钮而不溢出
@@ -177,9 +177,9 @@ Item {
         }
         liveBackdrop: bridge.liveBackdrop
         onItemClicked: (action) => {
-            if (action === "退出 WGR") { root.closeAll(); bridge.quitRequested() }
-            else if (action === "退出放映") { root.closeAll(); bridge.exitShowRequested() }
-            else if (action === "开机自启") bridge.autostartToggleRequested()
+            // “...”菜单在普通/放映模式保持相同项，且不提供退出程序/退出放映；
+            // 退出放映只保留底部专用按钮，退出 WGR 只保留托盘右键菜单。
+            if (action === "开机自启") bridge.autostartToggleRequested()
             else if (action === "切换主题") WgrTheme.toggleTheme()
             else if (action === "设置") bridge.openPopup("settings")
             else root.closeAll()

@@ -57,21 +57,25 @@ WgrGlassPanel {
         anchors.centerIn: parent
         spacing: WgrTheme.sm
 
-        // ---- 1. annotation tools ----
+        // ---- 1. annotation tools（固定顺序：鼠标 → 圆笔 → 荧光笔 → 橡皮） ----
         GroupCapsule {
             WgrToolButton {
+                objectName: "toolCursor"
+                icon: "cursor"; tip: "鼠标"; checked: root.currentTool === 2
+                onClicked: root.toolRequested(2)
+            }
+            WgrToolButton {
+                objectName: "toolPen"
                 icon: "pen"; tip: "画笔"; checked: root.currentTool === 0
                 onClicked: root.toolRequested(0)
             }
             WgrToolButton {
+                objectName: "toolHighlighter"
                 icon: "highlighter"; tip: "荧光笔"; checked: root.currentTool === 1
                 onClicked: root.toolRequested(1)
             }
             WgrToolButton {
-                icon: "cursor"; tip: "箭头"; checked: root.currentTool === 2
-                onClicked: root.toolRequested(2)
-            }
-            WgrToolButton {
+                objectName: "toolEraser"
                 icon: "eraser"; tip: "橡皮"; checked: root.currentTool === 3
                 onClicked: root.toolRequested(3)
             }

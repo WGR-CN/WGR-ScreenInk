@@ -63,7 +63,7 @@ WgrGlassPanel {
                 Repeater {
                     model: [{ name: "画笔", icon: "pen" },
                             { name: "荧光笔", icon: "highlighter" },
-                            { name: "箭头", icon: "cursor" }]
+                            { name: "鼠标", icon: "cursor" }]
 
                     Item {
                         readonly property bool activeMode: root.brushMode === index

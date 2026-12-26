@@ -156,6 +156,7 @@ private:
     bool testTrayMenu();
     bool testSlideshow();
     bool testStressAndGeometry();
+    bool testMajorUpdateDialog();
     bool testExitViaMenu();
     bool testResumeChecks();
 };

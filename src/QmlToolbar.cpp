@@ -190,16 +190,17 @@ private:
     bool m_pressed = false;
 };
 
-// ---- 放映模式屏幕左右两侧的伪玻璃翻页条 ----
-// 与 classic Toolbar::SlidePager 同款样式：54x168 纵向白色半透明玻璃胶囊，
-// 上 1/3 点上一页（▲）、中间显示 当前页/总页数、下 1/3 点下一页（▼），控件与数显为黑色。
+// ---- 放映模式屏幕左右两侧的 Liquid Glass 翻页条 ----
+// UI-5：复用批注栏同款 WgrGlassPanel 材质（WgrSlidePager.qml），深浅主题与批注栏同步；
+// 上 1/3 点上一页、中间显示 当前页/总页数、下 1/3 点下一页，中间不翻页。
 // 使用独立顶级 Tool 窗口贴在主屏左右边缘垂直居中；不抢焦点，只在放映模式显示。
+// 鼠标事件由本容器 QWidget 处理（QML 子视图透明穿透），保持原有翻页热区契约。
 class QmlToolbar::SlidePager : public QWidget {
 public:
-    SlidePager(bool leftSide, QWidget *parent = nullptr)
+    SlidePager(bool leftSide, bool darkMode, QWidget *parent = nullptr)
         : QWidget(parent, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool
                         | Qt::NoDropShadowWindowHint | Qt::WindowDoesNotAcceptFocus),
-          m_left(leftSide) {
+          m_left(leftSide), m_dark(darkMode) {
         setAttribute(Qt::WA_TranslucentBackground);
         setAttribute(Qt::WA_NoSystemBackground);
         setAttribute(Qt::WA_ShowWithoutActivating);
@@ -215,6 +216,17 @@ public:
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
 #endif
         setProperty("pageText", QStringLiteral("–"));
+        m_view = new QQuickWidget(this);
+        m_view->setResizeMode(QQuickWidget::SizeViewToRootObject);
+        m_view->setClearColor(Qt::transparent);
+        m_view->setFocusPolicy(Qt::NoFocus);
+        m_view->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_view->setGeometry(rect());
+        m_view->setSource(QUrl(QStringLiteral("qrc:/qmlui/WgrSlidePager.qml")));
+        connect(m_view, &QQuickWidget::statusChanged, this, [this](QQuickWidget::Status st) {
+            if (st == QQuickWidget::Ready) applyVisuals();
+        });
+        applyVisuals();
     }
 
     void placeEdge() {
@@ -229,10 +241,17 @@ public:
         if (m_page == current && m_total == total) return;
         m_page = current;
         m_total = total;
-        setProperty("pageText", m_total > 0
-                                    ? QString::number(m_page) + "/" + QString::number(m_total)
-                                    : QStringLiteral("–"));
-        update();
+        m_pageText = m_total > 0
+                         ? QString::number(m_page) + "/" + QString::number(m_total)
+                         : QStringLiteral("–");
+        setProperty("pageText", m_pageText);
+        applyVisuals();
+    }
+
+    void setDarkTheme(bool dark) {
+        if (m_dark == dark) return;
+        m_dark = dark;
+        applyVisuals();
     }
 
     std::function<void(int)> onFlip;   // +1 下一页 / -1 上一页
@@ -245,69 +264,17 @@ protected:
         return 0;
     }
 
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRectF r = QRectF(rect()).adjusted(2, 2, -2, -2);
-        // 伪玻璃底：白色半透明纵向渐变 + 白描边 + 顶部反光线（classic 同款）
-        QLinearGradient g(r.topLeft(), r.bottomLeft());
-        g.setColorAt(0.0, QColor(255, 255, 255, 200));
-        g.setColorAt(1.0, QColor(255, 255, 255, 145));
-        QPainterPath path;
-        path.addRoundedRect(r, 14, 14);
-        p.fillPath(path, g);
-        // pressed 轻微按压底色，仅作用于实际按下的 1/3 热区
-        if (m_pressedZone != 0) {
-            const qreal zone = r.height() / 3.0;
-            QRectF zr = r;
-            if (m_pressedZone < 0) {
-                zr.setHeight(zone);
-            } else {
-                zr.setTop(r.top() + 2 * zone);
-            }
-            p.save();
-            p.setClipPath(path);
-            p.fillRect(zr, QColor(0, 0, 0, 20));
-            p.restore();
-        }
-        p.setPen(QPen(QColor(255, 255, 255, 150), 1));
-        p.drawPath(path);
-        p.setPen(QPen(QColor(255, 255, 255, 180), 1));
-        p.drawLine(QPointF(r.left() + 10, r.top() + 1.5),
-                   QPointF(r.right() - 10, r.top() + 1.5));
-        const qreal zone = r.height() / 3.0;
-
-        // 玻璃底上控件与数显一律黑色
-        QFont f = p.font();
-        f.setPixelSize(19);
-        f.setBold(true);
-        p.setFont(f);
-        p.setPen(QColor(0, 0, 0, (m_hoverZone == -1 || m_pressedZone == -1) ? 255 : 195));
-        p.drawText(QRectF(r.left(), r.top(), r.width(), zone), Qt::AlignCenter, "▲");
-        p.setPen(QColor(0, 0, 0, (m_hoverZone == 1 || m_pressedZone == 1) ? 255 : 195));
-        p.drawText(QRectF(r.left(), r.top() + 2 * zone, r.width(), zone),
-                   Qt::AlignCenter, "▼");
-
-        // 中间页码：当前页/总页数
-        p.setPen(QPen(QColor(0, 0, 0, 55), 1));
-        p.drawLine(QPointF(r.left() + 8, r.top() + zone),
-                   QPointF(r.right() - 8, r.top() + zone));
-        p.drawLine(QPointF(r.left() + 8, r.top() + 2 * zone),
-                   QPointF(r.right() - 8, r.top() + 2 * zone));
-        p.setPen(QColor(0, 0, 0, 235));
-        QFont f2 = p.font();
-        f2.setPixelSize(13);
-        f2.setBold(false);
-        p.setFont(f2);
-        p.drawText(QRectF(r.left(), r.top() + zone, r.width(), zone), Qt::AlignCenter,
-                   m_total > 0 ? QString::number(m_page) + "/" + QString::number(m_total)
-                               : QStringLiteral("–"));
+    void updateHover(int hoverZone, int pressedZone) {
+        if (m_hoverZone == hoverZone && m_pressedZone == pressedZone) return;
+        m_hoverZone = hoverZone;
+        m_pressedZone = pressedZone;
+        applyVisuals();
     }
 
     void mousePressEvent(QMouseEvent *e) override {
         if (e && e->button() == Qt::LeftButton) {
-            m_pressedZone = zoneAt(e->position());
-            update();
+            const int z = zoneAt(e->position());
+            updateHover(z, z);
             e->accept();
             return;
         }
@@ -318,8 +285,7 @@ protected:
         if (e && e->button() == Qt::LeftButton && m_pressedZone != 0) {
             const int pressed = m_pressedZone;
             const int released = zoneAt(e->position());
-            m_pressedZone = 0;
-            update();
+            updateHover(released, 0);
             e->accept();
             if (released == pressed && onFlip) onFlip(pressed);
             return;
@@ -328,33 +294,41 @@ protected:
     }
 
     void mouseMoveEvent(QMouseEvent *e) override {
-        const int hz = zoneAt(e->position());
-        if (hz != m_hoverZone) {
-            m_hoverZone = hz;
-            update();
-        }
+        updateHover(zoneAt(e->position()), m_pressedZone);
         QWidget::mouseMoveEvent(e);
     }
 
     void enterEvent(QEnterEvent *e) override {
-        m_hoverZone = zoneAt(e->position());
-        update();
+        updateHover(zoneAt(e->position()), m_pressedZone);
         QWidget::enterEvent(e);
     }
 
     void leaveEvent(QEvent *e) override {
-        m_hoverZone = 0;
-        m_pressedZone = 0;
-        update();
+        updateHover(0, 0);
         QWidget::leaveEvent(e);
     }
 
 private:
+    void applyVisuals() {
+        if (m_view) {
+            if (QQuickItem *root = m_view->rootObject()) {
+                root->setProperty("pageText", m_pageText);
+                root->setProperty("hoverZone", m_hoverZone);
+                root->setProperty("pressedZone", m_pressedZone);
+                root->setProperty("darkMode", m_dark);
+            }
+        }
+        update();
+    }
+
     bool m_left = true;
+    bool m_dark = true;
     int m_page = 0;
     int m_total = 0;
     int m_hoverZone = 0;
     int m_pressedZone = 0;
+    QString m_pageText = QStringLiteral("–");
+    QQuickWidget *m_view = nullptr;
 };
 
 QmlToolbar::QmlToolbar(QWidget *parent)
@@ -418,9 +392,9 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     m_leftHandle->onClicked = [this] { expand(); };
     m_rightHandle->onClicked = [this] { expand(); };
 
-    // 放映模式两侧翻页条（伪玻璃样式，与 classic SlidePager 一致；独立顶级小窗口）
-    m_pagerLeft = new SlidePager(true);
-    m_pagerRight = new SlidePager(false);
+    // 放映模式两侧翻页条（UI-5 Liquid Glass：WgrSlidePager.qml 复用 WgrGlassPanel，随主题同步）
+    m_pagerLeft = new SlidePager(true, !m_lightMode);
+    m_pagerRight = new SlidePager(false, !m_lightMode);
     m_pagerLeft->hide();
     m_pagerRight->hide();
     m_pagerLeft->onFlip = [this](int delta) { emit pageFlipRequested(delta); };
@@ -449,6 +423,8 @@ QmlToolbar::QmlToolbar(QWidget *parent)
         m_lightMode = !dark;
         if (m_leftHandle) m_leftHandle->setLightMode(m_lightMode);
         if (m_rightHandle) m_rightHandle->setLightMode(m_lightMode);
+        if (m_pagerLeft) m_pagerLeft->setDarkTheme(dark);
+        if (m_pagerRight) m_pagerRight->setDarkTheme(dark);
         updateGlassTheme(dark);
     });
     m_bridge->setGlassMode(m_glassMode);
@@ -680,6 +656,8 @@ void QmlToolbar::setDarkTheme(bool dark) {
     m_lightMode = !dark;
     if (m_leftHandle) m_leftHandle->setLightMode(m_lightMode);
     if (m_rightHandle) m_rightHandle->setLightMode(m_lightMode);
+    if (m_pagerLeft) m_pagerLeft->setDarkTheme(dark);
+    if (m_pagerRight) m_pagerRight->setDarkTheme(dark);
     updateGlassTheme(dark);
 }
 

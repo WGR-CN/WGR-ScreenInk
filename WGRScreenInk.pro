@@ -58,10 +58,10 @@ m3 {
     MOC_DIR     = $$PWD/build/moc-m3
     RCC_DIR     = $$PWD/build/rcc-m3
     SOURCES   += src/QmlToolbar.cpp src/WgrBridge.cpp src/Ui3SelfTest.cpp src/Ui4SelfTest.cpp src/Settings2SelfTest.cpp \
-                 src/glass/GlassRenderer.cpp src/glass/GlassShaderManager.cpp \
+                 src/MajorUpdateDialog.cpp src/glass/GlassRenderer.cpp src/glass/GlassShaderManager.cpp \
                  src/glass/BackdropSource.cpp src/glass/GlassBackdropWindow.cpp
     HEADERS   += src/QmlToolbar.h src/WgrBridge.h src/Ui3SelfTest.h src/Ui4SelfTest.h src/Settings2SelfTest.h \
-                 src/glass/GlassConfig.h src/glass/GlassRenderer.h \
+                 src/MajorUpdateDialog.h src/glass/GlassConfig.h src/glass/GlassRenderer.h \
                  src/glass/GlassShaderManager.h src/glass/BackdropSource.h \
                  src/glass/GlassBackdropWindow.h
     RESOURCES += qmlui/qmlui.qrc src/glass/glass_shaders.qrc

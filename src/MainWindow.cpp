@@ -5,6 +5,9 @@
 #include "Overlay.h"
 #include "Toolbar.h"
 #include "ToolbarShell.h"
+#ifdef WGR_QML_UI
+#include "MajorUpdateDialog.h"
+#endif
 
 #include <QAction>
 #include <QApplication>
@@ -188,12 +191,14 @@ protected:
             if (active.load()) {
                 int cur = 0;
                 int total = 0;
-                bool ok = fetchSlideInfoCOM(cur, total);
+                bool ok = false;
                 bool fake = false;
-                // 测试钩子（仅调试模式）：bin\WGR_TEST_SLIDE 内容形如 "2/5" 时充当假页码，
-                // 用于无 PowerPoint COM 的环境（放映模拟器）回归按页墨迹逻辑。
-                // 假页码必须打标：放映检测的 COM 准绳只信真实读数，否则模拟器会毒化检测
-                if (!ok && QFile(QCoreApplication::applicationDirPath() + "/WGR_DEBUG").exists()) {
+                // 测试钩子（仅调试模式）：exe 目录 WGR_DEBUG 存在时，
+                // 优先读取 WGR_TEST_SLIDE（内容形如 "2/5"）作为假页码，
+                // 用于无 PowerPoint COM 的环境（放映模拟器）回归按页墨迹逻辑；
+                // 避免测试机上无 PowerPoint 时 GetActiveObject 阻塞数秒拖慢测试。
+                // 假页码必须打标：放映检测的 COM 准绳只信真实读数，否则模拟器会毒化检测。
+                if (QFile(QCoreApplication::applicationDirPath() + "/WGR_DEBUG").exists()) {
                     QFile tf(QCoreApplication::applicationDirPath() + "/WGR_TEST_SLIDE");
                     if (tf.open(QIODevice::ReadOnly | QIODevice::Text)) {
                         const QStringList parts = QString::fromUtf8(tf.readLine()).trimmed().split('/');
@@ -204,6 +209,7 @@ protected:
                         fake = true;
                     }
                 }
+                if (!ok) ok = fetchSlideInfoCOM(cur, total);
                 if (ok)
                     QMetaObject::invokeMethod(m_target, "onSlideInfo", Qt::QueuedConnection,
                                               Q_ARG(int, cur), Q_ARG(int, total), Q_ARG(bool, fake));
@@ -229,6 +235,10 @@ MainWindow::~MainWindow() {
         m_poller->requestInterruption();
         m_poller->quit();
         m_poller->wait(2000);
+    }
+    if (m_majorUpdateDialog) {
+        delete m_majorUpdateDialog;
+        m_majorUpdateDialog = nullptr;
     }
     delete m_trayMenu;
 }
@@ -310,7 +320,7 @@ void MainWindow::onUpdateReply(QNetworkReply *reply) {
         return;
     }
     const QVersionNumber remote = parseVersionTag(tag);
-    const QVersionNumber current = parseVersionTag(QStringLiteral("v1.1-m3"));
+    const QVersionNumber current = parseVersionTag(QStringLiteral("v1.2-m3"));
     if (!remote.isNull() && remote > current)
         m_toolbar->setUpdaterStatus(QStringLiteral("发现新版本 ") + tag);
     else
@@ -567,7 +577,53 @@ bool MainWindow::start() {
             if (m_autoCheckUpdate) checkForUpdates(false);
         });
     }
+#ifdef WGR_QML_UI
+    // UI-5 重大更新弹窗：首次打开发行版时弹出；用户选择“不再提示”后持久跳过。
+    // 隔离自测不弹出，避免遮挡测试窗口。
+    if (!isSelfTestRun()) {
+        QTimer::singleShot(450, this, [this] { showMajorUpdateIfNeeded(); });
+    }
+#endif
     return true;
+}
+
+void MainWindow::showMajorUpdateIfNeeded() {
+#ifdef WGR_QML_UI
+    QSettings s(settingsPath(), QSettings::IniFormat);
+    if (s.value(QStringLiteral("ui/majorUpdateDismissed"), false).toBool())
+        return;
+    if (m_majorUpdateDialog) {
+        m_majorUpdateDialog->show();
+        m_majorUpdateDialog->raise();
+        m_majorUpdateDialog->activateWindow();
+        return;
+    }
+    const bool dark = s.value(QStringLiteral("ui/theme"), QStringLiteral("dark")).toString()
+                      != QLatin1String("light");
+    m_majorUpdateDialog = new MajorUpdateDialog(dark);
+    connect(m_majorUpdateDialog, &MajorUpdateDialog::ignoreRequested, this, [this] {
+        // 忽略本次：不写任何配置，下次启动仍会弹出
+        if (m_majorUpdateDialog) {
+            m_majorUpdateDialog->hide();
+            m_majorUpdateDialog->deleteLater();
+            m_majorUpdateDialog = nullptr;
+        }
+    });
+    connect(m_majorUpdateDialog, &MajorUpdateDialog::neverRemindRequested, this, [this] {
+        // 不再提示：持久化到 settings.ini，后续启动跳过弹窗
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue(QStringLiteral("ui/majorUpdateDismissed"), true);
+        st.sync();
+        if (m_majorUpdateDialog) {
+            m_majorUpdateDialog->hide();
+            m_majorUpdateDialog->deleteLater();
+            m_majorUpdateDialog = nullptr;
+        }
+    });
+    m_majorUpdateDialog->show();
+    m_majorUpdateDialog->raise();
+    m_majorUpdateDialog->activateWindow();
+#endif
 }
 
 void MainWindow::applyDefaultSettings() {

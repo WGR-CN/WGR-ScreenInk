@@ -64,7 +64,7 @@ public:
     bool autostart() const { return m_autostart; }
     void setAutostart(bool v);
     QString popupOpen() const { return m_popup; }
-    QString appVersion() const { return QStringLiteral("v1.1-m3"); }
+    QString appVersion() const { return QStringLiteral("v1.2-m3"); }
     bool liveBackdrop() const { return m_liveBackdrop; }
     void setLiveBackdrop(bool v);
     QString glassBackend() const { return m_glassBackend; }

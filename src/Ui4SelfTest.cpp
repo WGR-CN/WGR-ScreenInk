@@ -1209,7 +1209,7 @@ bool Ui4SelfTest::testApplyThemeAndScreenshot() {
     const Pop pops[] = {
         {"批注颜色", "color", "ui4_light_color", 256},
         {"笔刷设置", "brush", "ui4_light_brush", 284},
-        {"更多功能", "menu", "ui4_light_menu", 280},
+        {"更多功能", "menu", "ui4_light_menu", 240},
     };
     for (const Pop &pp : pops) {
         const bool opened = openPopupByTip(QString::fromUtf8(pp.tip), QString::fromUtf8(pp.popup));
@@ -1318,7 +1318,7 @@ bool Ui4SelfTest::testPopupsAndSettings() {
         rec(false, QStringLiteral("打开主菜单失败"));
         return false;
     }
-    waitUntil([this] { return m_qt->height() == 280 && m_qt->glassRegions().size() == 2; }, 900);
+    waitUntil([this] { return m_qt->height() == 240 && m_qt->glassRegions().size() == 2; }, 900);
     pump(180);
     rec(m_qt->glassRegions().size() == 2, QStringLiteral("深色主菜单：2 区域 GPU 合成"),
         QStringLiteral("regions=%1 height=%2").arg(m_qt->glassRegions().size()).arg(m_qt->height()));
@@ -1387,15 +1387,15 @@ bool Ui4SelfTest::testInteractions() {
         QStringLiteral("GPU 玻璃启用时撤销/重做/清空仍作用于真实批注引擎"),
         QStringLiteral("undo=%1 redo=%2 clear=%3 count=%4")
             .arg(undoOk).arg(redoOk).arg(clearOk).arg(m_overlay->strokeCount()));
-    // 切回箭头验证 Overlay 点击穿透
-    clickQuickItem(findTip(QStringLiteral("箭头")));
+    // 切回鼠标模式验证 Overlay 点击穿透
+    clickQuickItem(findTip(QStringLiteral("鼠标")));
     pump(240);
 #ifdef Q_OS_WIN
     const HWND oh = reinterpret_cast<HWND>(m_overlay->winId());
     const LONG_PTR oex = GetWindowLongPtrW(oh, GWL_EXSTYLE);
     rec(m_overlay->tool() == Tool::Cursor && (oex & WS_EX_TRANSPARENT)
             && (oex & WS_EX_TOPMOST),
-        QStringLiteral("切回箭头模式：Overlay 恢复点击穿透+置顶，玻璃仍不抢焦点"),
+        QStringLiteral("切回鼠标模式：Overlay 恢复点击穿透+置顶，玻璃仍不抢焦点"),
         QStringLiteral("tool=%1 overlayTransparent=%2 glassNoActivate=%3")
             .arg(toolName(m_overlay->tool())).arg((oex & WS_EX_TRANSPARENT) != 0)
             .arg(m_qt->glassWindow()

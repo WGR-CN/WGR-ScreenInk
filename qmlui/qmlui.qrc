@@ -8,6 +8,8 @@
         <file>WgrIcon.qml</file>
         <file>WgrToolButton.qml</file>
         <file>WgrToolbar.qml</file>
+        <file>WgrSlidePager.qml</file>
+        <file>WgrMajorUpdate.qml</file>
         <file>WgrColorPicker.qml</file>
         <file>WgrBrushPanel.qml</file>
         <file>WgrMenu.qml</file>

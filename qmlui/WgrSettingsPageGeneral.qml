@@ -77,7 +77,7 @@ Item {
                 WgrSettingRow {
                     showDivider: true
                     title: "退出方式"
-                    description: "可通过主菜单或托盘菜单退出程序"
+                    description: "仅可通过托盘菜单退出程序"
                     badge: "说明"
                 }
                 WgrSettingRow {

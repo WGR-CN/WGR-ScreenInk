@@ -1,16 +1,21 @@
 import QtQuick
 
-// WGR main function menu (UI-2): 240-wide liquid-glass card with icon tiles,
-// trailing state badges and a distinct destructive action. Production actions only.
-// NOTE: Repeater model stays independent of theme/autostart so delegates are not
-// rebuilt when those states toggle (keeps open-menu clicks stable).
+// WGR main function menu (UI-5): 240-wide liquid-glass card with icon tiles.
+// 普通/放映模式保持同一组菜单项：开机自启 / 设置 / 切换主题。
+// 不再从“...”提供“退出放映”或“退出 WGR”：退出放映由底部按钮负责，退出 WGR 仅走托盘菜单。
 WgrGlassPanel {
     id: root
+    objectName: "wgrMainMenu"
 
     signal itemClicked(string action)
 
-    // 生产功能菜单：放映模式显示"退出放映"，普通模式显示开机自启/设置/切换主题/退出。
-    height: 40 * (bridge.slideshow ? 2 : 4) + WgrTheme.xs * 2 + WgrTheme.md * 2
+    readonly property int entryCount: 3
+    readonly property var entries: [
+        { name: "开机自启", icon: "check", danger: false },
+        { name: "设置", icon: "settings", danger: false },
+        { name: "切换主题", icon: "theme", danger: false }
+    ]
+    height: 40 * entryCount + WgrTheme.xs * 2 + WgrTheme.md * 2
     width: 240
     radius: WgrTheme.rPanel
 
@@ -21,13 +26,7 @@ WgrGlassPanel {
         spacing: WgrTheme.xs
 
         Repeater {
-            model: bridge.slideshow
-                   ? [ { name: "退出放映", icon: "cursor", danger: false },
-                       { name: "退出 WGR", icon: "close", danger: true } ]
-                   : [ { name: "开机自启", icon: "check", danger: false },
-                       { name: "设置", icon: "settings", danger: false },
-                       { name: "切换主题", icon: "theme", danger: false },
-                       { name: "退出 WGR", icon: "close", danger: true } ]
+            model: root.entries
 
             Item {
                 id: rowItem

@@ -4,6 +4,7 @@
 
 #include "Common.h"
 #include "MainWindow.h"
+#include "MajorUpdateDialog.h"
 #include "Overlay.h"
 #include "QmlToolbar.h"
 #include "ToolbarShell.h"
@@ -488,6 +489,7 @@ void Ui3SelfTest::runMainFlow() {
     if (!testTrayMenu()) return;
     if (!testSlideshow()) return;
     if (!testStressAndGeometry()) return;
+    if (!testMajorUpdateDialog()) return;
     if (!testExitViaMenu()) return;
 }
 
@@ -588,11 +590,29 @@ bool Ui3SelfTest::testToolButtons() {
         QStringLiteral("undo=%1 redo=%2").arg(undoBtn->property("enabled").toBool())
             .arg(redoBtn->property("enabled").toBool()));
 
+    // UI-5：左→右固定顺序：鼠标、圆笔、荧光笔、橡皮
+    QQuickItem *orderCursor = findTip(QStringLiteral("鼠标"));
+    QQuickItem *orderPen = findTip(QStringLiteral("画笔"));
+    QQuickItem *orderHl = findTip(QStringLiteral("荧光笔"));
+    QQuickItem *orderEraser = findTip(QStringLiteral("橡皮"));
+    if (orderCursor && orderPen && orderHl && orderEraser) {
+        const qreal xc = orderCursor->mapToScene(QPointF(0, 0)).x();
+        const qreal xp = orderPen->mapToScene(QPointF(0, 0)).x();
+        const qreal xh = orderHl->mapToScene(QPointF(0, 0)).x();
+        const qreal xe = orderEraser->mapToScene(QPointF(0, 0)).x();
+        rec(xc < xp && xp < xh && xh < xe,
+            QStringLiteral("批注栏工具顺序为：鼠标、圆笔、荧光笔、橡皮"),
+            QStringLiteral("x: 鼠标=%1 画笔=%2 荧光笔=%3 橡皮=%4")
+                .arg(xc).arg(xp).arg(xh).arg(xe));
+    } else {
+        rec(false, QStringLiteral("未能找齐四个批注工具按钮（鼠标/画笔/荧光笔/橡皮）"));
+    }
+
     struct Case { const char *tip; Tool tool; int qml; };
     const Case cases[] = {
+        {"鼠标", Tool::Cursor, 2},
         {"画笔", Tool::Pen, 0},
         {"荧光笔", Tool::Highlighter, 1},
-        {"箭头", Tool::Cursor, 2},
         {"橡皮", Tool::Eraser, 3},
     };
     for (const Case &c : cases) {
@@ -920,12 +940,22 @@ bool Ui3SelfTest::testMenuAndTheme() {
         rec(false, QStringLiteral("打开主菜单失败"));
         return true;
     }
-    rec(m_qt->height() == 280 && m_qt->width() == 640,
-        QStringLiteral("主菜单弹层窗口尺寸 640x280"),
+    rec(m_qt->height() == 240 && m_qt->width() == 640,
+        QStringLiteral("主菜单弹层窗口尺寸 640x240（3 项菜单）"),
         QStringLiteral("%1x%2").arg(m_qt->width()).arg(m_qt->height()));
-    rec(findText(QStringLiteral("开机自启")) && findText(QStringLiteral("设置"))
-            && findText(QStringLiteral("切换主题")) && findText(QStringLiteral("退出 WGR")),
-        QStringLiteral("主菜单包含开机自启/设置/切换主题/退出 WGR"));
+    QQuickItem *menuRoot = findItem([](QQuickItem *it) {
+        return it->objectName() == QStringLiteral("wgrMainMenu");
+    });
+    rec(menuRoot && menuRoot->property("entryCount").toInt() == 3
+            && findText(QStringLiteral("开机自启")) && findText(QStringLiteral("设置"))
+            && findText(QStringLiteral("切换主题"))
+            && !findAllItems([](QQuickItem *it) {
+                   const QString t = it->property("text").toString();
+                   return t == QStringLiteral("退出 WGR") || t == QStringLiteral("退出放映");
+               }).size(),
+        QStringLiteral("“...”主菜单仅含开机自启/设置/切换主题，不含退出 WGR/退出放映"),
+        QStringLiteral("entryCount=%1")
+            .arg(menuRoot ? menuRoot->property("entryCount").toInt() : -1));
     capture(QStringLiteral("13_menu_dark.png"));
 
     QAction *actAuto = trayAction(QStringLiteral("开机自启"));
@@ -1238,6 +1268,25 @@ bool Ui3SelfTest::testSlideshow() {
             .arg(pagerL ? pagerL->x() : -1).arg(pagerL ? pagerL->y() : -1)
             .arg(pagerR ? pagerR->x() : -1).arg(pagerR ? pagerR->y() : -1)
             .arg(pagerY).arg(sg.left()).arg(sg.top()).arg(sg.right()).arg(sg.bottom()));
+    QQuickWidget *pagerViewL = pagerL ? pagerL->findChild<QQuickWidget *>() : nullptr;
+    QQuickWidget *pagerViewR = pagerR ? pagerR->findChild<QQuickWidget *>() : nullptr;
+    QQuickItem *pagerRootL = pagerViewL ? pagerViewL->rootObject() : nullptr;
+    QQuickItem *pagerRootR = pagerViewR ? pagerViewR->rootObject() : nullptr;
+    rec(pagerRootL && pagerRootR
+            && pagerRootL->objectName() == QStringLiteral("wgrSlidePager")
+            && pagerRootR->objectName() == QStringLiteral("wgrSlidePager")
+            && pagerRootL->property("liquidGlass").toBool()
+            && pagerRootR->property("liquidGlass").toBool()
+            && pagerRootL->property("darkMode").toBool() == m_bridge->darkMode()
+            && pagerRootR->property("darkMode").toBool() == m_bridge->darkMode(),
+        QStringLiteral("两侧翻页条复用批注栏同款 Liquid Glass WgrGlassPanel（含主题同步）"),
+        QStringLiteral("L=%1 dark=%2 R=%3 dark=%4 bridgeDark=%5")
+            .arg(pagerRootL ? pagerRootL->objectName() : QString())
+            .arg(pagerRootL ? pagerRootL->property("darkMode").toBool() : false)
+            .arg(pagerRootR ? pagerRootR->objectName() : QString())
+            .arg(pagerRootR ? pagerRootR->property("darkMode").toBool() : false)
+            .arg(m_bridge->darkMode()));
+
     rec(!findText(QStringLiteral("◀")) && !findText(QStringLiteral("▶")),
         QStringLiteral("旧版批注栏上方页码翻页 chip 已移除（不重复显示翻页键）"));
 
@@ -1252,15 +1301,44 @@ bool Ui3SelfTest::testSlideshow() {
         return m_bridge->pageCurrent() == 2 && m_bridge->pageTotal() == 5
                && pagerTextIs(QStringLiteral("2/5"));
     }, 3000, 80);
-    rec(infoOk && m_overlay->m_slideIndex == 2,
-        QStringLiteral("模拟页码 2/5 → 两侧翻页条中间显示 2/5 且 Overlay 当前页索引同步"),
+    const bool qmlPagerTextOk = pagerRootL && pagerRootR
+                                && pagerRootL->property("pageText").toString() == QStringLiteral("2/5")
+                                && pagerRootR->property("pageText").toString() == QStringLiteral("2/5");
+    rec(infoOk && qmlPagerTextOk && m_overlay->m_slideIndex == 2,
+        QStringLiteral("模拟页码 2/5 → 两侧翻页条（含 QML 玻璃层）中间显示 2/5 且 Overlay 当前页索引同步"),
         QStringLiteral("page=%1/%2 left=%3 right=%4 slideIndex=%5")
             .arg(m_bridge->pageCurrent()).arg(m_bridge->pageTotal())
             .arg(pagerL ? pagerL->property("pageText").toString() : QString())
             .arg(pagerR ? pagerR->property("pageText").toString() : QString())
             .arg(m_overlay->m_slideIndex));
+    // 放映模式下的“...”菜单必须与普通模式一致：仅 3 项，不重复提供退出放映/退出 WGR
+    const bool slideMenuOpened =
+        openPopupByTip(QStringLiteral("更多功能"), QStringLiteral("menu"));
+    QQuickItem *slideMenuRoot = findItem([](QQuickItem *it) {
+        return it->objectName() == QStringLiteral("wgrMainMenu");
+    });
+    QList<QQuickItem *> visibleTexts = findAllItems([](QQuickItem *it) {
+        return it->property("text").isValid() && !it->property("text").toString().isEmpty();
+    }, true);
+    int exitSlideshowTextCount = 0;
+    int exitWgrTextCount = 0;
+    for (QQuickItem *it : visibleTexts) {
+        const QString t = it->property("text").toString();
+        if (t == QStringLiteral("退出放映")) ++exitSlideshowTextCount;
+        if (t == QStringLiteral("退出 WGR")) ++exitWgrTextCount;
+    }
+    rec(slideMenuOpened && slideMenuRoot && slideMenuRoot->property("entryCount").toInt() == 3
+            && exitSlideshowTextCount == 1 && exitWgrTextCount == 0,
+        QStringLiteral("放映模式“...”菜单与普通模式一致（3 项，无重复退出放映/退出 WGR）"),
+        QStringLiteral("opened=%1 entryCount=%2 exitSlideshowTexts=%3 exitWgrTexts=%4")
+            .arg(slideMenuOpened)
+            .arg(slideMenuRoot ? slideMenuRoot->property("entryCount").toInt() : -1)
+            .arg(exitSlideshowTextCount).arg(exitWgrTextCount));
+    closePopup();
+    pump(150);
+
     rec(findText(QStringLiteral("退出放映")),
-        QStringLiteral("放映条保留“退出放映”，左右翻页条提供上一页/下一页与页码"));
+        QStringLiteral("放映条保留底部“退出放映”专用按钮，左右翻页条提供上一页/下一页与页码"));
     capture(QStringLiteral("20_slideshow_page2.png"));
 
     // 按页墨迹桶：第 2 页落笔 → 切到第 3 页清空 → 切回第 2 页恢复
@@ -1431,6 +1509,118 @@ bool Ui3SelfTest::testStressAndGeometry() {
     return true;
 }
 
+bool Ui3SelfTest::testMajorUpdateDialog() {
+    // UI-5 重大更新弹窗：首次显示；忽略本次不写配置；不再提示写入持久化键后跳过。
+    {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.remove(QStringLiteral("ui/majorUpdateDismissed"));
+        st.sync();
+    }
+    if (m_w->m_majorUpdateDialog) {
+        delete m_w->m_majorUpdateDialog;
+        m_w->m_majorUpdateDialog = nullptr;
+    }
+    m_w->showMajorUpdateIfNeeded();
+    pump(320);
+    MajorUpdateDialog *dlg = m_w->m_majorUpdateDialog;
+    QQuickWidget *view = dlg ? dlg->findChild<QQuickWidget *>() : nullptr;
+    QQuickItem *dropped = view ? view->rootObject() : nullptr;
+    rec(dlg && dlg->isVisible() && view && dropped
+            && dropped->objectName() == QStringLiteral("wgrMajorUpdate")
+            && dropped->property("liquidGlass").toBool()
+            && dropped->property("darkMode").toBool() == m_bridge->darkMode()
+            && dlg->width() == 560 && dlg->height() == 500,
+        QStringLiteral("首次打开显示 Liquid Glass“重大更新”弹窗（560x500，主题同步）"),
+        QStringLiteral("visible=%1 root=%2 liquidGlass=%3 dark=%4 size=%5x%6")
+            .arg(dlg && dlg->isVisible())
+            .arg(dropped ? dropped->objectName() : QString())
+            .arg(dropped ? dropped->property("liquidGlass").toBool() : false)
+            .arg(dropped ? dropped->property("darkMode").toBool() : false)
+            .arg(dlg ? dlg->width() : -1).arg(dlg ? dlg->height() : -1));
+
+    auto findDlgChild = [](QQuickItem *root, const QString &text, const QString &objName) -> QQuickItem * {
+        if (!root) return nullptr;
+        QList<QQuickItem *> stack{root};
+        while (!stack.isEmpty()) {
+            QQuickItem *it = stack.takeLast();
+            if (!objName.isEmpty() && it->objectName() == objName) return it;
+            if (objName.isEmpty() && it->property("text").toString() == text) return it;
+            for (QQuickItem *c : it->childItems()) stack << c;
+        }
+        return nullptr;
+    };
+    QQuickItem *titleItem = findDlgChild(dropped, QStringLiteral("重大更新"), QString());
+    QQuickItem *ignoreBtn = findDlgChild(dropped, QString(), QStringLiteral("btnIgnoreOnce"));
+    QQuickItem *neverBtn = findDlgChild(dropped, QString(), QStringLiteral("btnNeverRemind"));
+    QQuickItem *ignoreLabel = ignoreBtn ? findDlgChild(ignoreBtn, QStringLiteral("忽略本次"), QString()) : nullptr;
+    QQuickItem *neverLabel = neverBtn ? findDlgChild(neverBtn, QStringLiteral("不再提示"), QString()) : nullptr;
+    rec(titleItem && ignoreLabel && neverLabel,
+        QStringLiteral("弹窗包含标题“重大更新”及底部“忽略本次”“不再提示”两个选项"),
+        QStringLiteral("title=%1 ignore=%2 never=%3")
+            .arg(titleItem != nullptr).arg(ignoreLabel != nullptr).arg(neverLabel != nullptr));
+    if (dlg && view && dropped) {
+        QPixmap shot = dlg->grab();
+        shot.save(QDir(m_out).filePath(QStringLiteral("25_major_update.png")));
+    }
+
+    auto clickDlgItem = [&](QQuickItem *it) -> bool {
+        if (!it || !view || !effVisible(it)) return false;
+        const QPointF scene = it->mapToScene(QPointF(it->width() / 2.0, it->height() / 2.0));
+        const QPointF global = view->mapToGlobal(scene.toPoint());
+        QMouseEvent press(QEvent::MouseButtonPress, scene, global, Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, scene, global, Qt::LeftButton,
+                            Qt::NoButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(view, &press);
+        QCoreApplication::sendEvent(view, &release);
+        pump(220);
+        return true;
+    };
+
+    // 忽略本次：不写配置，下次启动仍弹出
+    const bool ignoreClicked = clickDlgItem(ignoreBtn);
+    const bool ignoreDismissed = m_w->m_majorUpdateDialog == nullptr;
+    const bool noConfigAfterIgnore =
+        !QSettings(settingsPath(), QSettings::IniFormat)
+             .value(QStringLiteral("ui/majorUpdateDismissed"), false).toBool();
+    rec(ignoreClicked && ignoreDismissed && noConfigAfterIgnore,
+        QStringLiteral("点击“忽略本次”→ 关闭弹窗且不写配置（下次启动仍弹出）"),
+        QStringLiteral("clicked=%1 dismissed=%2 savedKey=%3")
+            .arg(ignoreClicked).arg(ignoreDismissed).arg(!noConfigAfterIgnore));
+
+    // 再次调用模拟下次启动：仍会显示
+    m_w->showMajorUpdateIfNeeded();
+    pump(300);
+    MajorUpdateDialog *dlg2 = m_w->m_majorUpdateDialog;
+    QQuickWidget *view2 = dlg2 ? dlg2->findChild<QQuickWidget *>() : nullptr;
+    QQuickItem *root2 = view2 ? view2->rootObject() : nullptr;
+    QQuickItem *never2 = findDlgChild(root2, QString(), QStringLiteral("btnNeverRemind"));
+    rec(dlg2 && dlg2->isVisible() && never2,
+        QStringLiteral("选择“忽略本次”后再次打开仍会弹出“重大更新”弹窗"));
+
+    view = view2;
+    const bool neverClicked = clickDlgItem(never2);
+    const bool savedAfterNever = QSettings(settingsPath(), QSettings::IniFormat)
+                                     .value(QStringLiteral("ui/majorUpdateDismissed"), false).toBool();
+    rec(neverClicked && m_w->m_majorUpdateDialog == nullptr && savedAfterNever,
+        QStringLiteral("点击“不再提示”→ 写入 ui/majorUpdateDismissed=true 并关闭"),
+        QStringLiteral("clicked=%1 dismissed=%2 saved=%3")
+            .arg(neverClicked).arg(m_w->m_majorUpdateDialog == nullptr).arg(savedAfterNever));
+
+    m_w->showMajorUpdateIfNeeded();
+    pump(220);
+    rec(m_w->m_majorUpdateDialog == nullptr,
+        QStringLiteral("已选择“不再提示”后，后续启动不再显示重大更新弹窗"));
+
+    // 清理测试隔离配置，避免影响其他用例
+    {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.remove(QStringLiteral("ui/majorUpdateDismissed"));
+        st.sync();
+    }
+    return true;
+}
+
 bool Ui3SelfTest::testExitViaMenu() {
     // 最终把主题切到浅色，用于验证“菜单切换主题 → 持久化 → 重启恢复”
     if (!openPopupByTip(QStringLiteral("更多功能"), QStringLiteral("menu"))) {
@@ -1454,13 +1644,15 @@ bool Ui3SelfTest::testExitViaMenu() {
     m_expectedLastTool = static_cast<int>(Tool::Pen);
     m_expectedAutostart = true;
 
-    QQuickItem *quitItem = findText(QStringLiteral("退出 WGR"));
-    rec(quitItem != nullptr, QStringLiteral("找到主菜单“退出 WGR”"));
-    if (!quitItem) return false;
+    closePopup();
+    pump(120);
+    QAction *actQuit = trayAction(QStringLiteral("退出 WGR"));
+    rec(actQuit != nullptr, QStringLiteral("找到托盘菜单“退出 WGR”（主菜单不再提供退出）"));
+    if (!actQuit) return false;
     m_exitRequestedByTest = true;
     m_running = false;
-    // 点击退出：onQuit 保存 pen/color、pen/width、ui/lastTool 并调用 qApp->quit()
-    clickQuickItem(quitItem);
+    // UI-5：退出 WGR 仅走托盘菜单；onQuit 保存 pen/color、pen/width、ui/lastTool 并退出
+    actQuit->trigger();
     // 不再执行后续步骤；事件循环将在返回后退出
     return true;
 }

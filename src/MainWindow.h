@@ -16,6 +16,7 @@ class QNetworkReply;
 class Ui3SelfTest;
 class Ui4SelfTest;
 class Settings2SelfTest;
+class MajorUpdateDialog;
 
 // 应用控制器：无可见主窗口，负责启动须知、批注层、工具栏与托盘的联动
 class MainWindow : public QObject {
@@ -46,6 +47,7 @@ private:
     void applyDefaultSettings(); // Settings-2：恢复可配置默认值（不触碰自启/界面模式/EULA）
     void checkForUpdates(bool manual); // UI-5 发行版：检查 GitHub Releases 最新发行版
     void onUpdateReply(QNetworkReply *reply);
+    void showMajorUpdateIfNeeded(); // UI-5：首次打开发行版显示“重大更新”液态玻璃弹窗
     bool isSelfTestRun() const; // 隔离/自动化自测中跳过自动联网检查
     quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
     void pinZOrder();           // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
@@ -69,6 +71,7 @@ private:
     bool m_autoCheckUpdate = true; // UI-5 发行版：ui/autoCheckUpdate
     QNetworkAccessManager *m_updateNet = nullptr;
     bool m_updateCheckRunning = false;
+    MajorUpdateDialog *m_majorUpdateDialog = nullptr; // UI-5 重大更新弹窗（m3 构建使用）
     quintptr m_showHwnd = 0;    // 当前 PowerPoint 放映窗口句柄
     qint64 m_lastSlideInfoMs = 0; // 最近一次 COM 成功读到页码的时间（放映检测的准绳）
 
