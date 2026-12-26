@@ -26,9 +26,10 @@ WgrGlassPanel {
     radius: WgrTheme.rPanel
 
     Column {
-        anchors.fill: parent
-        anchors.margins: WgrTheme.md
-        spacing: 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - WgrTheme.md * 2
+        spacing: WgrTheme.sm
 
         Row {
             width: parent.width

@@ -75,7 +75,7 @@ Item {
         anchors.topMargin: -1; anchors.bottomMargin: -6
         radius: root.radius + 3
         color: WgrTheme.t.glassShadow
-        opacity: 0.30 * root.shadowOpacity
+        opacity: 0.22 * root.shadowOpacity
     }
     Rectangle {
         visible: root.shadowEnabled
@@ -160,10 +160,17 @@ Item {
                 const ctx = getContext("2d");
                 ctx.clearRect(0, 0, width, height);
                 ctx.fillStyle = WgrTheme.dark ? "#FFFFFF" : "#000000";
+                // deterministic grain: stable across theme repaints, no RNG state
+                const seed = 1103515245;
+                let state = 12345;
                 for (let i = 0; i < 220; ++i) {
-                    ctx.globalAlpha = Math.random() * 0.5 + 0.25;
-                    ctx.fillRect(Math.random() * width,
-                                 Math.random() * height, 1, 1);
+                    state = (state * seed + 12345) & 0x7fffffff;
+                    const gx = (state % 997) / 997 * width;
+                    state = (state * seed + 12345) & 0x7fffffff;
+                    const gy = (state % 991) / 991 * height;
+                    state = (state * seed + 12345) & 0x7fffffff;
+                    ctx.globalAlpha = ((state % 100) / 100) * 0.5 + 0.25;
+                    ctx.fillRect(gx, gy, 1, 1);
                 }
             }
             Component.onCompleted: requestPaint()

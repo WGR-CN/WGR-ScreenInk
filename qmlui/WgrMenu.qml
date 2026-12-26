@@ -15,9 +15,10 @@ WgrGlassPanel {
     radius: WgrTheme.rPanel
 
     Column {
-        anchors.fill: parent
-        anchors.margins: WgrTheme.sm
-        spacing: 2
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - WgrTheme.sm * 2
+        spacing: WgrTheme.xs
 
         Repeater {
             model: bridge.slideshow
@@ -38,22 +39,25 @@ WgrGlassPanel {
                 readonly property bool hasPillBadge: checkedState
 
                 width: parent.width
-                height: 42
+                height: 40
 
-                Rectangle {   // hover capsule
+                Rectangle {   // hover / press capsule
                     anchors.fill: parent
                     radius: WgrTheme.rControl
-                    color: hover.hovered
-                           ? (modelData.danger ? WgrTheme.t.dangerSoft : WgrTheme.t.rowHover)
-                           : "transparent"
-                    border.width: hover.hovered ? 1 : 0
+                    color: modelData.danger
+                           ? (tap.pressed ? Qt.rgba(WgrTheme.t.danger.r, WgrTheme.t.danger.g,
+                                                    WgrTheme.t.danger.b, 0.18)
+                                          : (hover.hovered ? WgrTheme.t.dangerSoft : "transparent"))
+                           : (tap.pressed ? WgrTheme.t.rowPress
+                                          : (hover.hovered ? WgrTheme.t.rowHover : "transparent"))
+                    border.width: (hover.hovered || tap.pressed) ? 1 : 0
                     border.color: modelData.danger ? WgrTheme.t.dangerBorder : WgrTheme.t.glassRimSide
                     Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
                 }
 
-                // leading icon tile
+                // leading icon tile (8px inset, 28px tile, 8px gap -> text at 44)
                 Rectangle {
-                    x: 6
+                    x: WgrTheme.sm
                     anchors.verticalCenter: parent.verticalCenter
                     width: 28; height: 28; radius: WgrTheme.rControl
                     color: modelData.danger
@@ -75,7 +79,7 @@ WgrGlassPanel {
                 }
 
                 Text {
-                    x: 46
+                    x: 44
                     anchors.verticalCenter: parent.verticalCenter
                     text: modelData.name
                     font {
@@ -90,7 +94,7 @@ WgrGlassPanel {
                 Rectangle {
                     visible: rowItem.hasPillBadge
                     anchors.right: parent.right
-                    anchors.rightMargin: 8
+                    anchors.rightMargin: WgrTheme.sm
                     anchors.verticalCenter: parent.verticalCenter
                     width: 48; height: 22; radius: WgrTheme.rPill
                     color: WgrTheme.t.accentSoft
@@ -111,7 +115,7 @@ WgrGlassPanel {
                 Text {
                     visible: !rowItem.hasPillBadge && rowItem.badge !== ""
                     anchors.right: parent.right
-                    anchors.rightMargin: 12
+                    anchors.rightMargin: WgrTheme.md
                     anchors.verticalCenter: parent.verticalCenter
                     text: rowItem.badge
                     font {
@@ -123,7 +127,7 @@ WgrGlassPanel {
                 }
 
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.itemClicked(modelData.name) }
+                TapHandler { id: tap; onTapped: root.itemClicked(modelData.name) }
             }
         }
     }

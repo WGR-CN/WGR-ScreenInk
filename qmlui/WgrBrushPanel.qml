@@ -15,8 +15,9 @@ WgrGlassPanel {
     radius: WgrTheme.rPanel
 
     Column {
-        anchors.fill: parent
-        anchors.margins: WgrTheme.md
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.verticalCenter: parent.verticalCenter
+        width: parent.width - WgrTheme.md * 2
         spacing: WgrTheme.sm
 
         Row {
@@ -64,8 +65,8 @@ WgrGlassPanel {
                     Item {
                         readonly property bool activeMode: root.brushMode === index
                         width: 84; height: 48
-                    scale: press.pressed ? 0.96 : 1.0
-                    Behavior on scale { NumberAnimation { duration: WgrTheme.durPress; easing.type: Easing.OutCubic } }
+                        scale: press.pressed ? 0.96 : 1.0
+                        Behavior on scale { NumberAnimation { duration: WgrTheme.durPress; easing.type: Easing.OutCubic } }
 
                     Rectangle {
                         anchors.fill: parent
