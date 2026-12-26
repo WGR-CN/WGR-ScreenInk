@@ -39,13 +39,16 @@ public:
     void showCollapsed();                   // 启动即贴边收起
     void setAutostart(bool on);             // 宿主推送当前自启状态
     void setDarkTheme(bool dark);           // 宿主推送当前深浅主题
+    void setGlassMode(const QString &mode); // UI-4：玻璃模式 auto/on/off（同时回写桥供设置中心显示）
+    void setStartupCollapsed(bool collapsed); // Settings-2：启动收起状态（桥镜像）
+    void setSlideshowAuto(bool enabled);    // Settings-2：放映自动联动状态（桥镜像）
+    void setDefaultTool(int tool);          // Settings-2：默认批注工具（C++ Tool 枚举）
     void openSettings();                    // 托盘菜单打开设置中心（收起/隐藏则先展开）
     bool isCollapsed() const { return m_collapsed; }
     bool isShown() const { return isVisible(); }
     void enforceTopmost();                  // 置顶看门狗：重新压过放映窗口等 TOPMOST
 
     // ---- UI-4：实时 GPU Liquid Glass 集成（auto / on / off，失败自动回退伪玻璃） ----
-    void setGlassMode(const QString &mode);
     QString glassMode() const { return m_glassMode; }
     bool glassLive() const { return m_glassLive; }
     bool glassWarmup() const { return m_glassWarmup; }
@@ -72,6 +75,15 @@ signals:
     void pageFlipRequested(int delta);
     void autostartToggleRequested();        // QML 菜单切换开机自启（宿主回写 setAutostart）
     void themeChanged(bool dark);           // QML 内切换深浅主题（宿主即时写入 settings）
+    // Settings-2：设置中心请求（宿主校验 + 落盘 + 回写桥）
+    void glassModeRequested(const QString &mode);
+    void startupCollapsedRequested(bool collapsed);
+    void slideshowAutoRequested(bool enabled);
+    void defaultToolRequested(int tool);
+    void settingsColorRequested(const QColor &color);
+    void settingsWidthRequested(qreal width);
+    void resetPenDefaultsRequested();
+    void resetSettingsRequested();
 
 protected:
     bool eventFilter(QObject *watched, QEvent *e) override;

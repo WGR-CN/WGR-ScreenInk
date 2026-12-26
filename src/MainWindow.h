@@ -13,6 +13,7 @@ class QSystemTrayIcon;
 class QWidget;
 class Ui3SelfTest;
 class Ui4SelfTest;
+class Settings2SelfTest;
 
 // 应用控制器：无可见主窗口，负责启动须知、批注层、工具栏与托盘的联动
 class MainWindow : public QObject {
@@ -40,6 +41,7 @@ private:
     void refocusOverlay();
     void raiseTopmost(QWidget *w);
     void setAutostart(bool on); // 开机自启：HKCU Run 键 + settings.ini 记录
+    void applyDefaultSettings(); // Settings-2：恢复可配置默认值（不触碰自启/界面模式/EULA）
     quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
     void pinZOrder();           // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
     int m_debounceCount = 0;    // 放映状态防抖：连续 2 个检测周期一致才切换模式
@@ -58,6 +60,7 @@ private:
     QTimer *m_officeTimer = nullptr;
     Tool m_lastDrawTool = Tool::Pen;
     bool m_slideshow = false;
+    bool m_slideshowAuto = true;   // Settings-2：ui/slideshowAuto（关闭时不做 PowerPoint 自动联动）
     quintptr m_showHwnd = 0;    // 当前 PowerPoint 放映窗口句柄
     qint64 m_lastSlideInfoMs = 0; // 最近一次 COM 成功读到页码的时间（放映检测的准绳）
 
@@ -65,6 +68,7 @@ private:
     // 不应实际注入到用户桌面的 OS 按键，并记录翻页/退出请求；正常运行恒为 false。
     friend class Ui3SelfTest;
     friend class Ui4SelfTest;
+    friend class Settings2SelfTest;
     bool m_ui3BlockOsInput = false;
     int m_ui3LastFlip = 0;
     int m_ui3FlipCount = 0;

@@ -12,6 +12,15 @@
         <file>WgrBrushPanel.qml</file>
         <file>WgrMenu.qml</file>
         <file>WgrSettings.qml</file>
+        <file>WgrSettingsPageGeneral.qml</file>
+        <file>WgrSettingsPageAppearance.qml</file>
+        <file>WgrSettingsPageAnnotation.qml</file>
+        <file>WgrSettingsPageGesture.qml</file>
+        <file>WgrSettingsPageShortcuts.qml</file>
+        <file>WgrSettingsPageAbout.qml</file>
+        <file>WgrSettingRow.qml</file>
+        <file>WgrChoice.qml</file>
+        <file>WgrButton.qml</file>
         <file>WgrSlider.qml</file>
         <file>WgrSwitch.qml</file>
     </qresource>

@@ -27,6 +27,13 @@ class WgrBridge : public QObject {
     // UI-4：真实 GPU 玻璃是否已接管（仅当 GL 就绪、采样有效且宿主安全激活后为 true）
     Q_PROPERTY(bool liveBackdrop READ liveBackdrop NOTIFY liveBackdropChanged)
     Q_PROPERTY(QString glassBackend READ glassBackend NOTIFY glassBackendChanged)
+    // Settings-2：设置中心状态镜像（宿主写入，QML 读取；QML 修改走 request* 信号由宿主落盘/应用）
+    Q_PROPERTY(QString glassMode READ glassMode NOTIFY glassModeChanged)
+    Q_PROPERTY(bool startupCollapsed READ startupCollapsed NOTIFY startupCollapsedChanged)
+    Q_PROPERTY(bool slideshowAuto READ slideshowAuto NOTIFY slideshowAutoChanged)
+    Q_PROPERTY(int defaultTool READ defaultTool NOTIFY defaultToolChanged)
+    Q_PROPERTY(QString settingsPath READ settingsPath NOTIFY settingsPathChanged)
+    Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
 
 public:
     explicit WgrBridge(QObject *parent = nullptr);
@@ -60,6 +67,19 @@ public:
     QString glassBackend() const { return m_glassBackend; }
     void setGlassBackend(const QString &backend);
 
+    // ---- Settings-2 状态镜像 ----
+    QString glassMode() const { return m_glassMode; }
+    void setGlassMode(const QString &mode);
+    bool startupCollapsed() const { return m_startupCollapsed; }
+    void setStartupCollapsed(bool v);
+    bool slideshowAuto() const { return m_slideshowAuto; }
+    void setSlideshowAuto(bool v);
+    int defaultTool() const { return m_defaultTool; }
+    void setDefaultTool(int tool);
+    QString settingsPath() const { return m_settingsPath; }
+    void setSettingsPath(const QString &path);
+    QString qtVersion() const;
+
     // 宿主驱动的整体状态推送（QmlToolbar 各 setter 内部调用，同值短路防回环）
     void pushPopup(const QString &name);
 
@@ -76,6 +96,15 @@ signals:
     void pageFlipRequested(int delta);
     void autostartToggleRequested();
     void glassRegionsUpdated(const QVariantList &regions);
+    // Settings-2：QML 只发出请求，宿主负责校验、落盘并回写状态（避免虚假控件）
+    void glassModeRequested(const QString &mode);
+    void startupCollapsedRequested(bool collapsed);
+    void slideshowAutoRequested(bool enabled);
+    void defaultToolRequested(int tool);
+    void penColorRequested(const QColor &c);
+    void penWidthRequested(qreal w);
+    void resetPenDefaultsRequested();
+    void resetSettingsRequested();
     // ---- 状态变化（宿主与 QML 双向感知） ----
     void qmlToolChanged(int t);
     void currentColorChanged(const QColor &c);
@@ -90,6 +119,11 @@ signals:
     void popupChanged();
     void liveBackdropChanged(bool v);
     void glassBackendChanged(const QString &backend);
+    void glassModeChanged(const QString &mode);
+    void startupCollapsedChanged(bool v);
+    void slideshowAutoChanged(bool v);
+    void defaultToolChanged(int tool);
+    void settingsPathChanged(const QString &path);
 
 public slots:
     void openPopup(const QString &name) { pushPopup(name); }
@@ -98,6 +132,14 @@ public slots:
     Q_INVOKABLE void setGlassRegions(const QVariantList &regions) {
         emit glassRegionsUpdated(regions);
     }
+    Q_INVOKABLE void requestGlassMode(const QString &mode) { emit glassModeRequested(mode); }
+    Q_INVOKABLE void requestStartupCollapsed(bool collapsed) { emit startupCollapsedRequested(collapsed); }
+    Q_INVOKABLE void requestSlideshowAuto(bool enabled) { emit slideshowAutoRequested(enabled); }
+    Q_INVOKABLE void requestDefaultTool(int tool) { emit defaultToolRequested(tool); }
+    Q_INVOKABLE void requestPenColor(const QColor &c) { emit penColorRequested(c); }
+    Q_INVOKABLE void requestPenWidth(qreal w) { emit penWidthRequested(w); }
+    Q_INVOKABLE void requestResetPenDefaults() { emit resetPenDefaultsRequested(); }
+    Q_INVOKABLE void requestResetSettings() { emit resetSettingsRequested(); }
 
 private:
     int m_qmlTool = 2;            // 默认鼠标/箭头模式（QML 语义 0 画笔 / 1 荧光笔 / 2 鼠标 / 3 橡皮）
@@ -111,7 +153,12 @@ private:
     int m_pageTotal = 0;
     bool m_collapsed = false;
     bool m_autostart = false;
-    QString m_popup;              // "" | "color" | "brush" | "menu"
+    QString m_popup;              // "" | "color" | "brush" | "menu" | "settings"
     bool m_liveBackdrop = false;
     QString m_glassBackend = QStringLiteral("pseudo-idle");
+    QString m_glassMode = QStringLiteral("auto");
+    bool m_startupCollapsed = true;
+    bool m_slideshowAuto = true;
+    int m_defaultTool = 1;       // C++ Tool 枚举：1 画笔 / 2 荧光笔 / 3 橡皮
+    QString m_settingsPath;
 };

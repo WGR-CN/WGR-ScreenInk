@@ -129,7 +129,7 @@ Item {
         liveBackdrop: bridge.liveBackdrop
         liveGlass: bridge.liveBackdrop
         versionText: bridge.appVersion
-        buildLabel: "UI Candidate"
+        buildLabel: "Settings-2"
     }
 
     // ---- 放映页码翻页 chip（pill 上方居中，仅放映模式显示） ----

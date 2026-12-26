@@ -1082,8 +1082,8 @@ bool Ui3SelfTest::testSettingsCenter() {
     clickQuickItem(findText(QStringLiteral("关于")));
     pump(200);
     rec(findText(QStringLiteral("版本信息")) && findText(QStringLiteral("开源许可"))
-            && findText(QStringLiteral("UI-3 候选")),
-        QStringLiteral("切换“关于”页 → 版本信息/开源许可与 UI-3 候选标识显示"));
+            && findText(QStringLiteral("Settings-2 候选")),
+        QStringLiteral("切换“关于”页 → 版本信息/开源许可与 Settings-2 候选标识显示"));
     rec(findSwitches().isEmpty() && countVisibleText(QStringLiteral("说明")) == 4,
         QStringLiteral("关于页无真实开关，4 行均为只读“说明”"),
         QStringLiteral("switches=%1 notes=%2")

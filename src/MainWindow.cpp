@@ -261,9 +261,21 @@ bool MainWindow::start() {
     // UI-4：modern 实时 GPU 液态玻璃（settings.ini ui/glass=auto|on|off，默认 auto；
     // 环境变量 WGR_GLASS 可在隔离测试中覆盖；GPU 不可用时 QmlToolbar 自动回退伪玻璃）
     m_toolbar->setGlassMode(s.value("ui/glass", "auto").toString());
+    const bool startupCollapsed = s.value("ui/startCollapsed", true).toBool();
+    m_slideshowAuto = s.value("ui/slideshowAuto", true).toBool();
     const int lastTool = s.value("ui/lastTool", static_cast<int>(Tool::Pen)).toInt();
-    m_lastDrawTool = (lastTool == static_cast<int>(Tool::Cursor)) ? Tool::Pen
-                                                                 : static_cast<Tool>(lastTool);
+    // Settings-2：默认批注工具优先于旧 ui/lastTool；未配置 ui/defaultTool 时保持 UI-3 原语义
+    int defaultToolVal = s.contains("ui/defaultTool")
+                             ? s.value("ui/defaultTool", static_cast<int>(Tool::Pen)).toInt()
+                             : lastTool;
+    if (defaultToolVal != static_cast<int>(Tool::Pen)
+        && defaultToolVal != static_cast<int>(Tool::Highlighter)
+        && defaultToolVal != static_cast<int>(Tool::Eraser))
+        defaultToolVal = static_cast<int>(Tool::Pen);
+    m_lastDrawTool = static_cast<Tool>(defaultToolVal);
+    m_toolbar->setStartupCollapsed(startupCollapsed);
+    m_toolbar->setSlideshowAuto(m_slideshowAuto);
+    m_toolbar->setDefaultTool(defaultToolVal);
 
     // 3) 工具栏 -> 批注层（信号全部经 ToolbarShell 转发，classic/modern 同一套连接）
     connect(m_toolbar, &ToolbarShell::toolSelected, this, &MainWindow::onToolSelected);
@@ -295,6 +307,64 @@ bool MainWindow::start() {
         QSettings st(settingsPath(), QSettings::IniFormat);
         st.setValue("ui/theme", dark ? "dark" : "light");
     });
+    // ---- Settings-2：设置中心请求：校验 → 写 settings.ini → 应用 → 回写桥 ----
+    connect(m_toolbar, &ToolbarShell::glassModeRequested, this, [this](const QString &mode) {
+        QString m = mode.trimmed().toLower();
+        if (m != QLatin1String("auto") && m != QLatin1String("on") && m != QLatin1String("off"))
+            return;
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("ui/glass", m);
+        if (m_toolbar) m_toolbar->setGlassMode(m);
+    });
+    connect(m_toolbar, &ToolbarShell::startupCollapsedRequested, this, [this](bool collapsed) {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("ui/startCollapsed", collapsed);
+        if (m_toolbar) m_toolbar->setStartupCollapsed(collapsed);
+    });
+    connect(m_toolbar, &ToolbarShell::slideshowAutoRequested, this, [this](bool enabled) {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("ui/slideshowAuto", enabled);
+        m_slideshowAuto = enabled;
+        m_debounceCount = 0;
+        m_debounceDetect = m_slideshow;
+        if (m_poller) m_poller->active.store(m_slideshow);
+        if (m_toolbar) m_toolbar->setSlideshowAuto(enabled);
+    });
+    connect(m_toolbar, &ToolbarShell::defaultToolRequested, this, [this](int tool) {
+        if (tool != static_cast<int>(Tool::Pen)
+            && tool != static_cast<int>(Tool::Highlighter)
+            && tool != static_cast<int>(Tool::Eraser))
+            return;
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("ui/defaultTool", tool);
+        m_lastDrawTool = static_cast<Tool>(tool);
+        if (m_toolbar) m_toolbar->setDefaultTool(tool);
+    });
+    connect(m_toolbar, &ToolbarShell::settingsColorRequested, this, [this](const QColor &c) {
+        if (!c.isValid()) return;
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("pen/color", c.name());
+        if (m_overlay) m_overlay->setColor(c);
+        if (m_toolbar) m_toolbar->setColor(c);
+    });
+    connect(m_toolbar, &ToolbarShell::settingsWidthRequested, this, [this](qreal w) {
+        if (!qIsFinite(w)) return;
+        w = qBound(1.0, w, 60.0);
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("pen/width", w);
+        if (m_overlay) m_overlay->setPenWidth(w);
+        if (m_toolbar) m_toolbar->setWidth(w);
+    });
+    connect(m_toolbar, &ToolbarShell::resetPenDefaultsRequested, this, [this] {
+        const QColor defColor(QStringLiteral("#FF3B30"));
+        const qreal defWidth = 4.0;
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue("pen/color", defColor.name());
+        st.setValue("pen/width", defWidth);
+        if (m_overlay) { m_overlay->setColor(defColor); m_overlay->setPenWidth(defWidth); }
+        if (m_toolbar) { m_toolbar->setColor(defColor); m_toolbar->setWidth(defWidth); }
+    });
+    connect(m_toolbar, &ToolbarShell::resetSettingsRequested, this, &MainWindow::applyDefaultSettings);
 
     // 4) 批注层 -> 工具栏
     connect(m_overlay, &Overlay::changed, this, &MainWindow::onStateChanged);
@@ -375,9 +445,45 @@ bool MainWindow::start() {
     m_overlay->show();
     applyTool(Tool::Cursor);
     m_toolbar->placeBottomCenter();
-    m_toolbar->showCollapsed();
+    // Settings-2：启动行为可配置；默认仍为贴边收起（与 UI-3 / 生产一致）
+    if (startupCollapsed) m_toolbar->showCollapsed();
+    else m_toolbar->showAnimated();
     m_tray->show();
     return true;
+}
+
+void MainWindow::applyDefaultSettings() {
+    const QColor defColor(QStringLiteral("#FF3B30"));
+    const qreal defWidth = 4.0;
+    {
+        QSettings s(settingsPath(), QSettings::IniFormat);
+        s.setValue("pen/color", defColor.name());
+        s.setValue("pen/width", defWidth);
+        s.setValue("ui/theme", QStringLiteral("dark"));
+        s.setValue("ui/glass", QStringLiteral("auto"));
+        s.setValue("ui/startCollapsed", true);
+        s.setValue("ui/slideshowAuto", true);
+        s.setValue("ui/defaultTool", static_cast<int>(Tool::Pen));
+        s.setValue("ui/lastTool", static_cast<int>(Tool::Pen));
+    }
+    m_lastDrawTool = Tool::Pen;
+    m_slideshowAuto = true;
+    m_debounceCount = 0;
+    m_debounceDetect = m_slideshow;
+    if (m_poller) m_poller->active.store(m_slideshow);
+    if (m_overlay) {
+        m_overlay->setColor(defColor);
+        m_overlay->setPenWidth(defWidth);
+    }
+    if (m_toolbar) {
+        m_toolbar->setColor(defColor);
+        m_toolbar->setWidth(defWidth);
+        m_toolbar->setDefaultTool(static_cast<int>(Tool::Pen));
+        m_toolbar->setStartupCollapsed(true);
+        m_toolbar->setSlideshowAuto(true);
+        m_toolbar->setDarkTheme(true);
+        m_toolbar->setGlassMode(QStringLiteral("auto"));
+    }
 }
 
 void MainWindow::setAutostart(bool on) {
@@ -452,6 +558,13 @@ static void forceForeground(HWND hwnd) {
 
 void MainWindow::checkSlideshow() {
 #ifdef Q_OS_WIN
+    // Settings-2：关闭“放映自动联动”后不再自动进入/退出放映模式；
+    // 若当前已经在放映模式中，保持手动“退出放映”可用（页码轮询按当前状态维持）。
+    if (!m_slideshowAuto) {
+        if (m_poller) m_poller->active.store(m_slideshow);
+        pinZOrder();
+        return;
+    }
     m_showHwnd = findSlideshowWindow();
     bool present = m_showHwnd != 0;
     // COM 准绳：放映中 PowerPoint 失焦瞬间可能隐藏 screen class 窗口导致枚举漏检，

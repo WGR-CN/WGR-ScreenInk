@@ -20,6 +20,7 @@
 #ifdef WGR_QML_UI
 #include "Ui3SelfTest.h"
 #include "Ui4SelfTest.h"
+#include "Settings2SelfTest.h"
 #endif
 
 static QIcon makeAppIcon() {
@@ -85,6 +86,8 @@ int main(int argc, char *argv[]) {
     QString ui4Mode = QStringLiteral("main");
     QString ui4OutDir;
     bool ui4Enabled = false;
+    QString settings2Mode;
+    QString settings2OutDir;
     for (int i = 1; i < argc; ++i) {
         const QByteArray a(argv[i]);
         if (a == "--ui3-selftest" && i + 1 < argc) {
@@ -98,6 +101,12 @@ int main(int argc, char *argv[]) {
             ui4OutDir = QString::fromLocal8Bit(argv[++i]);
         } else if (a == "--ui4-mode" && i + 1 < argc) {
             ui4Mode = QString::fromLocal8Bit(argv[++i]).toLower();
+        } else if (a == "--settings2-selftest" && i + 1 < argc) {
+            settings2Mode = "selftest";
+            settings2OutDir = QString::fromLocal8Bit(argv[++i]);
+        } else if (a == "--settings2-resume" && i + 1 < argc) {
+            settings2Mode = "resume";
+            settings2OutDir = QString::fromLocal8Bit(argv[++i]);
         }
     }
 
@@ -114,6 +123,8 @@ int main(int argc, char *argv[]) {
 #ifdef WGR_QML_UI
     if (ui4Enabled)
         installUi3Logging(ui4OutDir);
+    else if (!settings2Mode.isEmpty())
+        installUi3Logging(settings2OutDir);
     else if (!ui3Mode.isEmpty())
         installUi3Logging(ui3OutDir);
 #endif
@@ -142,6 +153,12 @@ int main(int argc, char *argv[]) {
     if (ui4Enabled) {
         Ui4SelfTest tester(&w, ui4OutDir, ui4Mode);
         QTimer::singleShot(0, &tester, &Ui4SelfTest::start);
+        const int rc = app.exec();
+        return tester.finishAfterExec(rc) ? 0 : 1;
+    }
+    if (!settings2Mode.isEmpty()) {
+        Settings2SelfTest tester(&w, settings2OutDir, settings2Mode == QLatin1String("resume"));
+        QTimer::singleShot(0, &tester, &Settings2SelfTest::start);
         const int rc = app.exec();
         return tester.finishAfterExec(rc) ? 0 : 1;
     }

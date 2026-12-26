@@ -138,6 +138,27 @@ void ToolbarShell::setGlassMode(const QString &mode) {
     Q_UNUSED(mode);
 }
 
+void ToolbarShell::setStartupCollapsed(bool collapsed) {
+#ifdef WGR_QML_UI
+    if (m_implModern) { m_modern->setStartupCollapsed(collapsed); return; }
+#endif
+    Q_UNUSED(collapsed);
+}
+
+void ToolbarShell::setSlideshowAuto(bool enabled) {
+#ifdef WGR_QML_UI
+    if (m_implModern) { m_modern->setSlideshowAuto(enabled); return; }
+#endif
+    Q_UNUSED(enabled);
+}
+
+void ToolbarShell::setDefaultTool(int tool) {
+#ifdef WGR_QML_UI
+    if (m_implModern) { m_modern->setDefaultTool(tool); return; }
+#endif
+    Q_UNUSED(tool);
+}
+
 void ToolbarShell::openSettings() {
 #ifdef WGR_QML_UI
     if (m_implModern) m_modern->openSettings();
@@ -190,6 +211,14 @@ void ToolbarShell::bindForward(QmlToolbar *t) {
     connect(t, &QmlToolbar::pageFlipRequested, this, &ToolbarShell::pageFlipRequested);
     connect(t, &QmlToolbar::autostartToggleRequested, this, &ToolbarShell::autostartToggleRequested);
     connect(t, &QmlToolbar::themeChanged, this, &ToolbarShell::themeChanged);
+    connect(t, &QmlToolbar::glassModeRequested, this, &ToolbarShell::glassModeRequested);
+    connect(t, &QmlToolbar::startupCollapsedRequested, this, &ToolbarShell::startupCollapsedRequested);
+    connect(t, &QmlToolbar::slideshowAutoRequested, this, &ToolbarShell::slideshowAutoRequested);
+    connect(t, &QmlToolbar::defaultToolRequested, this, &ToolbarShell::defaultToolRequested);
+    connect(t, &QmlToolbar::settingsColorRequested, this, &ToolbarShell::settingsColorRequested);
+    connect(t, &QmlToolbar::settingsWidthRequested, this, &ToolbarShell::settingsWidthRequested);
+    connect(t, &QmlToolbar::resetPenDefaultsRequested, this, &ToolbarShell::resetPenDefaultsRequested);
+    connect(t, &QmlToolbar::resetSettingsRequested, this, &ToolbarShell::resetSettingsRequested);
 #else
     Q_UNUSED(t);
 #endif

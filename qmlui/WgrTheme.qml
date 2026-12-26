@@ -59,6 +59,12 @@ QtObject {
         readonly property color groupBorder: Qt.rgba(1, 1, 1, 0.55)
         readonly property color surfaceInset: Qt.rgba(1, 1, 1, 0.55)
         readonly property color surfaceRaised: Qt.rgba(1, 1, 1, 0.82)
+        // Settings-2：设置中心可读性专用表面（仍保留玻璃通透感，不牺牲文字对比度）
+        readonly property color settingsRail: Qt.rgba(1, 1, 1, 0.62)
+        readonly property color settingsCard: Qt.rgba(1, 1, 1, 0.88)
+        readonly property color rowDivider: Qt.rgba(0.06, 0.09, 0.13, 0.10)
+        readonly property color badgeFill: Qt.rgba(1, 1, 1, 0.55)
+        readonly property color badgeBorder: Qt.rgba(0.06, 0.09, 0.13, 0.12)
         readonly property color text: "#1A1D21"
         readonly property color textDim: "#434B55"
         readonly property color textFaint: Qt.rgba(26 / 255, 29 / 255, 33 / 255, 0.42)
@@ -98,6 +104,11 @@ QtObject {
         readonly property color groupBorder: Qt.rgba(1, 1, 1, 0.075)
         readonly property color surfaceInset: Qt.rgba(0.02, 0.03, 0.045, 0.55)
         readonly property color surfaceRaised: Qt.rgba(0.025, 0.035, 0.05, 0.62)
+        readonly property color settingsRail: Qt.rgba(0.02, 0.03, 0.045, 0.66)
+        readonly property color settingsCard: Qt.rgba(0.03, 0.045, 0.065, 0.82)
+        readonly property color rowDivider: Qt.rgba(1, 1, 1, 0.08)
+        readonly property color badgeFill: Qt.rgba(1, 1, 1, 0.06)
+        readonly property color badgeBorder: Qt.rgba(1, 1, 1, 0.10)
         readonly property color text: "#E9EDF1"
         // UI-4.1 可读性：次级文字提亮（#B6C0CC），配合卡片/胶囊局部深色遮罩
         readonly property color textDim: "#B6C0CC"

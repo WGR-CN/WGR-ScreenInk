@@ -1,6 +1,8 @@
 // WGR - Writing Glass Realtime | GPL-3.0-or-later
 #include "WgrBridge.h"
 
+#include <QtGlobal>
+
 WgrBridge::WgrBridge(QObject *parent) : QObject(parent) {}
 
 // 统一的同值短路 setter：宿主 <-> QML 状态镜像不会形成 NOTIFY 回环
@@ -87,4 +89,38 @@ void WgrBridge::setGlassBackend(const QString &backend) {
     if (m_glassBackend == backend) return;
     m_glassBackend = backend;
     emit glassBackendChanged(backend);
+}
+
+void WgrBridge::setGlassMode(const QString &mode) {
+    if (m_glassMode == mode) return;
+    m_glassMode = mode;
+    emit glassModeChanged(m_glassMode);
+}
+
+void WgrBridge::setStartupCollapsed(bool v) {
+    if (m_startupCollapsed == v) return;
+    m_startupCollapsed = v;
+    emit startupCollapsedChanged(v);
+}
+
+void WgrBridge::setSlideshowAuto(bool v) {
+    if (m_slideshowAuto == v) return;
+    m_slideshowAuto = v;
+    emit slideshowAutoChanged(v);
+}
+
+void WgrBridge::setDefaultTool(int tool) {
+    if (m_defaultTool == tool) return;
+    m_defaultTool = tool;
+    emit defaultToolChanged(tool);
+}
+
+void WgrBridge::setSettingsPath(const QString &path) {
+    if (m_settingsPath == path) return;
+    m_settingsPath = path;
+    emit settingsPathChanged(path);
+}
+
+QString WgrBridge::qtVersion() const {
+    return QString::fromLatin1(qVersion());
 }

@@ -3,6 +3,7 @@
 #include "WgrBridge.h"
 
 #include <QAbstractAnimation>
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -166,6 +167,8 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     setWindowTitle("WGR 工具栏");
 
     m_bridge = new WgrBridge(this);
+    m_bridge->setSettingsPath(QDir(QCoreApplication::applicationDirPath())
+                                  .filePath(QStringLiteral("settings.ini")));
 
     m_view = new QQuickWidget(this);
     m_view->setResizeMode(QQuickWidget::SizeViewToRootObject);
@@ -192,6 +195,15 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::pageFlipRequested, this, &QmlToolbar::pageFlipRequested);
     connect(m_bridge, &WgrBridge::autostartToggleRequested, this, &QmlToolbar::autostartToggleRequested);
     connect(m_bridge, &WgrBridge::darkModeChanged, this, &QmlToolbar::themeChanged);
+    // Settings-2：设置中心请求信号转发（桥只发请求，具体落盘/应用由 MainWindow 负责）
+    connect(m_bridge, &WgrBridge::glassModeRequested, this, &QmlToolbar::glassModeRequested);
+    connect(m_bridge, &WgrBridge::startupCollapsedRequested, this, &QmlToolbar::startupCollapsedRequested);
+    connect(m_bridge, &WgrBridge::slideshowAutoRequested, this, &QmlToolbar::slideshowAutoRequested);
+    connect(m_bridge, &WgrBridge::defaultToolRequested, this, &QmlToolbar::defaultToolRequested);
+    connect(m_bridge, &WgrBridge::penColorRequested, this, &QmlToolbar::settingsColorRequested);
+    connect(m_bridge, &WgrBridge::penWidthRequested, this, &QmlToolbar::settingsWidthRequested);
+    connect(m_bridge, &WgrBridge::resetPenDefaultsRequested, this, &QmlToolbar::resetPenDefaultsRequested);
+    connect(m_bridge, &WgrBridge::resetSettingsRequested, this, &QmlToolbar::resetSettingsRequested);
     // 收起/展开信号：QML pill 的收起按钮与展开请求都经桥转发
     connect(m_bridge, &WgrBridge::collapseRequested, this, &QmlToolbar::collapse);
     connect(m_bridge, &WgrBridge::expandRequested, this, &QmlToolbar::expand);
@@ -242,6 +254,7 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::darkModeChanged, this, [this](bool dark) {
         updateGlassTheme(dark);
     });
+    m_bridge->setGlassMode(m_glassMode);
     if (m_glassMode == QLatin1String("off"))
         m_bridge->setGlassBackend(QStringLiteral("pseudo:off"));
 }
@@ -445,6 +458,18 @@ void QmlToolbar::setDarkTheme(bool dark) {
     updateGlassTheme(dark);   // 同值短路时也要确保玻璃主题已同步
 }
 
+void QmlToolbar::setStartupCollapsed(bool collapsed) {
+    if (m_bridge) m_bridge->setStartupCollapsed(collapsed);
+}
+
+void QmlToolbar::setSlideshowAuto(bool enabled) {
+    if (m_bridge) m_bridge->setSlideshowAuto(enabled);
+}
+
+void QmlToolbar::setDefaultTool(int tool) {
+    if (m_bridge) m_bridge->setDefaultTool(tool);
+}
+
 void QmlToolbar::openSettings() {
     if (m_collapsed || !isVisible()) expand();
     m_bridge->openPopup(QStringLiteral("settings"));
@@ -553,6 +578,7 @@ void QmlToolbar::setGlassMode(const QString &mode) {
         logGlass(QStringLiteral("invalid ui/glass=%1 → auto").arg(mode));
         m = QStringLiteral("auto");
     }
+    if (m_bridge) m_bridge->setGlassMode(m);   // 设置中心显示当前生效模式（含环境覆盖）
     if (m_glassMode == m)
         return;
     logGlass(QStringLiteral("mode %1 → %2").arg(m_glassMode, m));

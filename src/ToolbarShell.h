@@ -20,6 +20,7 @@ public:
     ~ToolbarShell() override;
 
     bool isModern() const { return m_implModern; }
+    QmlToolbar *modernToolbar() const { return m_modern; }   // Settings-2 自测与宿主持久化入口
 
     // ---- 与旧 Toolbar 一致的宿主接口 ----
     void setActive(Tool t);
@@ -37,6 +38,9 @@ public:
     void setAutostart(bool on);         // 推送自启状态（modern 桥属性；classic 无操作）
     void setDarkTheme(bool dark);       // 推送深浅主题（modern 有效；classic 无操作）
     void setGlassMode(const QString &mode); // UI-4：modern 玻璃模式 auto/on/off（classic 无操作）
+    void setStartupCollapsed(bool collapsed); // Settings-2：启动收起状态桥镜像
+    void setSlideshowAuto(bool enabled);      // Settings-2：放映自动联动桥镜像
+    void setDefaultTool(int tool);            // Settings-2：默认批注工具桥镜像
     void openSettings();                // 打开设置中心（modern 有效；classic 无操作）
     bool isCollapsed() const;
     bool isShown() const;
@@ -54,6 +58,15 @@ signals:
     void pageFlipRequested(int delta);
     void autostartToggleRequested();
     void themeChanged(bool dark);
+    // Settings-2：设置中心请求转发（classic 无操作）
+    void glassModeRequested(const QString &mode);
+    void startupCollapsedRequested(bool collapsed);
+    void slideshowAutoRequested(bool enabled);
+    void defaultToolRequested(int tool);
+    void settingsColorRequested(const QColor &color);
+    void settingsWidthRequested(qreal width);
+    void resetPenDefaultsRequested();
+    void resetSettingsRequested();
 
 private:
     friend class Ui4SelfTest;
