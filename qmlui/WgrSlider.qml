@@ -1,6 +1,7 @@
 import QtQuick
 
-// WGR slider: 4px rounded track, accent fill, 18px handle with hover halo.
+// WGR slider (UI-2): frosted 6px track, teal fill, 18px glass knob with halo
+// and inner accent core. Hit geometry and value math stay touch-friendly.
 Item {
     id: root
 
@@ -15,39 +16,62 @@ Item {
 
     width: 220; height: 24
 
+    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+
     Rectangle {
         id: track
         anchors.verticalCenter: parent.verticalCenter
         x: 0; width: parent.width
-        height: 4; radius: 2
-        color: WgrTheme.t.stroke
+        height: 6; radius: 3
+        color: WgrTheme.t.surfaceInset
+        border.width: 1
+        border.color: WgrTheme.t.stroke
+        opacity: 0.95
 
+        // filled portion with a soft top highlight
         Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
             width: handleX + 9
-            height: 4; radius: 2
+            height: 6; radius: 3
             color: WgrTheme.t.accent
+            Rectangle {
+                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                anchors.leftMargin: 3; anchors.rightMargin: 3; anchors.topMargin: 1
+                height: 1; radius: 0.5
+                color: Qt.rgba(1, 1, 1, WgrTheme.dark ? 0.35 : 0.45)
+                opacity: 0.8
+            }
         }
 
         Rectangle {   // handle
             id: handle
             x: handleX
-            y: -7
+            y: (track.height - height) / 2
             width: 18; height: 18; radius: 9
             color: WgrTheme.t.surface
             border.color: WgrTheme.t.accent
             border.width: 2
+            scale: drag.active ? 1.10 : (hover.hovered ? 1.06 : 1.0)
+            Behavior on scale { NumberAnimation { duration: WgrTheme.durHover; easing.type: Easing.OutCubic } }
 
-            Rectangle {   // hover halo
+            // inner accent core
+            Rectangle {
+                anchors.centerIn: parent
+                width: 6; height: 6; radius: 3
+                color: WgrTheme.t.accent
+                opacity: drag.active ? 1.0 : 0.85
+            }
+            // hover / drag halo
+            Rectangle {
                 anchors.centerIn: parent
                 width: 28; height: 28; radius: 14
-                color: WgrTheme.t.accentSoft
+                color: WgrTheme.t.accentHalo
                 opacity: drag.active || hover.hovered ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
             }
         }
     }
 
-    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     property real _dragStartX: 0
     DragHandler {
         id: drag

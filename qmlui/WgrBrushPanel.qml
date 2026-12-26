@@ -1,6 +1,7 @@
 import QtQuick
 
-// WGR brush panel: width slider with live stroke preview + brush modes.
+// WGR brush panel (UI-2): mode tiles with tactile selection, value-pill width
+// slider and a recessed liquid-glass stroke preview tray.
 WgrGlassPanel {
     id: root
 
@@ -18,59 +19,130 @@ WgrGlassPanel {
         anchors.margins: WgrTheme.md
         spacing: WgrTheme.sm
 
-        Text {
-            text: "笔刷"
-            font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
-            color: WgrTheme.t.textDim
+        Row {
+            width: parent.width
+            height: 16
+            spacing: WgrTheme.sm
+            Rectangle {
+                width: 3; height: 12; radius: 1.5
+                color: WgrTheme.t.accent
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Text {
+                id: brushTitle
+                text: "笔刷"
+                font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
+                color: WgrTheme.t.textDim
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            Item {
+                width: Math.max(0, parent.width - 3 - brushTitle.implicitWidth
+                                   - previewHint.implicitWidth - WgrTheme.sm * 3)
+                height: 1
+            }
+            Text {
+                id: previewHint
+                text: "实时预览"
+                font { family: WgrTheme.fontFamily; pixelSize: 10 }
+                color: WgrTheme.t.textFaint
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
 
-        Row { spacing: WgrTheme.xs
-            Repeater {
-                model: [{ name: "画笔", icon: "pen" },
-                        { name: "荧光笔", icon: "highlighter" },
-                        { name: "箭头", icon: "cursor" }]
+        Item {
+            width: parent.width
+            height: 48
 
-                Item {
-                    width: 86; height: 48
+            Row {
+                anchors.centerIn: parent
+                spacing: WgrTheme.sm
+                Repeater {
+                    model: [{ name: "画笔", icon: "pen" },
+                            { name: "荧光笔", icon: "highlighter" },
+                            { name: "箭头", icon: "cursor" }]
+
+                    Item {
+                        readonly property bool activeMode: root.brushMode === index
+                        width: 84; height: 48
+                    scale: press.pressed ? 0.96 : 1.0
+                    Behavior on scale { NumberAnimation { duration: WgrTheme.durPress; easing.type: Easing.OutCubic } }
+
                     Rectangle {
                         anchors.fill: parent
                         radius: WgrTheme.rControl
-                        color: root.brushMode === index ? WgrTheme.t.accentSoft : (hover.hovered ? WgrTheme.t.hoverLayer : "transparent")
-                        border.color: root.brushMode === index ? WgrTheme.t.accent : "transparent"
+                        color: activeMode ? WgrTheme.t.accentSoft
+                                          : (hover.hovered ? WgrTheme.t.rowHover : WgrTheme.t.surfaceInset)
                         border.width: 1
+                        border.color: activeMode ? WgrTheme.t.accentBorder
+                                                 : (hover.hovered ? WgrTheme.t.glassRimSide : WgrTheme.t.groupBorder)
                         Behavior on color { ColorAnimation { duration: WgrTheme.durHover } }
+                        Behavior on border.color { ColorAnimation { duration: WgrTheme.durHover } }
+                        Rectangle {   // inner top glare
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            radius: Math.max(0, parent.radius - 1)
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, activeMode ? 0.16 : (WgrTheme.dark ? 0.08 : 0.34)) }
+                                GradientStop { position: 0.55; color: Qt.rgba(1, 1, 1, 0) }
+                            }
+                        }
                     }
                     Column {
                         anchors.centerIn: parent
-                        spacing: 2
+                        spacing: 1
                         WgrIcon {
                             anchors.horizontalCenter: parent.horizontalCenter
                             name: modelData.icon
-                            color: root.brushMode === index ? WgrTheme.t.accent : WgrTheme.t.textDim
-                            active: root.brushMode === index
+                            active: activeMode
+                            color: activeMode ? WgrTheme.t.accent : WgrTheme.t.textDim
+                            scale: 0.92
                         }
                         Text {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: modelData.name
-                            font { family: WgrTheme.fontFamily; pixelSize: 11 }
-                            color: root.brushMode === index ? WgrTheme.t.accent : WgrTheme.t.textDim
+                            font {
+                                family: WgrTheme.fontFamily
+                                pixelSize: 11
+                                weight: activeMode ? Font.DemiBold : Font.Normal
+                            }
+                            color: activeMode ? WgrTheme.t.accent : WgrTheme.t.textDim
                         }
                     }
+                    // active corner pip
+                    Rectangle {
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.rightMargin: WgrTheme.sm; anchors.topMargin: WgrTheme.sm
+                        width: 6; height: 6; radius: 3
+                        color: WgrTheme.t.accent
+                        opacity: activeMode ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: WgrTheme.durHover } }
+                    }
                     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.modeSelected(index) }
+                    TapHandler { id: press; onTapped: root.modeSelected(index) }
                 }
             }
         }
+        }
 
-        Item { width: 1; height: WgrTheme.xs }
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: WgrTheme.t.groupBorder
+            opacity: 0.8
+        }
 
-        Row { spacing: WgrTheme.md
+        Row {
+            width: parent.width
+            height: 24
+            spacing: WgrTheme.md
+
             Text {
                 text: "线宽"
                 font { family: WgrTheme.fontFamily; pixelSize: 12 }
                 color: WgrTheme.t.textDim
                 anchors.verticalCenter: parent.verticalCenter
-                width: 56
+                width: 40
             }
             WgrSlider {
                 id: widthSlider
@@ -80,43 +152,76 @@ WgrGlassPanel {
                 onValueChanged: root.brushWidth = Math.round(value * 10) / 10
                 anchors.verticalCenter: parent.verticalCenter
             }
-            Text {
-                text: widthSlider.value.toFixed(1) + " px"
-                font { family: WgrTheme.monoFamily; pixelSize: 12 }
-                color: WgrTheme.t.text
+            Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
+                width: 64; height: 24; radius: WgrTheme.rPill
+                color: WgrTheme.t.surfaceInset
+                border.width: 1
+                border.color: WgrTheme.t.groupBorder
+                Text {
+                    anchors.centerIn: parent
+                    text: widthSlider.value.toFixed(1) + " px"
+                    font { family: WgrTheme.monoFamily; pixelSize: 11; weight: Font.DemiBold }
+                    color: WgrTheme.t.text
+                }
             }
         }
 
-        // live stroke preview: sine stroke at current width/color
-        Canvas {
-            id: preview
-            width: parent.width - 8
-            height: 40
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.clearRect(0, 0, width, height);
-                ctx.strokeStyle = root.brushColor;
-                ctx.globalAlpha = root.brushMode === 1 ? 0.4 : 1.0;
-                ctx.lineWidth = root.brushMode === 1
-                        ? Math.max(14, root.brushWidth * 1.6) : root.brushWidth;
-                ctx.lineCap = "round";
-                ctx.lineJoin = "round";
-                ctx.beginPath();
-                for (let x = 8; x <= width - 8; x += 2) {
-                    const y = height / 2 + Math.sin(x * 0.045) * 10;
-                    if (x === 8) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        // recessed preview tray with live sine stroke
+        Rectangle {
+            width: parent.width
+            height: 44
+            radius: WgrTheme.rControl
+            color: WgrTheme.t.surfaceInset
+            border.width: 1
+            border.color: WgrTheme.t.groupBorder
+
+            Canvas {
+                id: preview
+                anchors.centerIn: parent
+                width: parent.width - 12
+                height: parent.height - 4
+                onPaint: {
+                    const ctx = getContext("2d");
+                    ctx.clearRect(0, 0, width, height);
+                    // subtle baseline guide
+                    ctx.strokeStyle = Qt.rgba(WgrTheme.t.stroke.r, WgrTheme.t.stroke.g,
+                                              WgrTheme.t.stroke.b, WgrTheme.dark ? 0.45 : 0.7);
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([3, 5]);
+                    ctx.beginPath();
+                    ctx.moveTo(8, height / 2);
+                    ctx.lineTo(width - 8, height / 2);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                    // brush stroke
+                    ctx.strokeStyle = root.brushColor;
+                    ctx.globalAlpha = root.brushMode === 1 ? 0.4 : 1.0;
+                    ctx.lineWidth = root.brushMode === 1
+                            ? Math.max(14, root.brushWidth * 1.6) : root.brushWidth;
+                    ctx.lineCap = "round";
+                    ctx.lineJoin = "round";
+                    ctx.beginPath();
+                    for (let x = 8; x <= width - 8; x += 2) {
+                        const y = height / 2 + Math.sin(x * 0.045) * 10;
+                        if (x === 8) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                    }
+                    ctx.stroke();
                 }
-                ctx.stroke();
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                Connections {
+                    target: root
+                    function onBrushWidthChanged() { preview.requestPaint(); }
+                    function onBrushColorChanged() { preview.requestPaint(); }
+                    function onBrushModeChanged() { preview.requestPaint(); }
+                }
+                Connections {
+                    target: WgrTheme
+                    function onDarkChanged() { preview.requestPaint(); }
+                }
+                Component.onCompleted: requestPaint()
             }
-            onWidthChanged: requestPaint()
-            Connections {
-                target: root
-                function onBrushWidthChanged() { preview.requestPaint(); }
-                function onBrushColorChanged() { preview.requestPaint(); }
-                function onBrushModeChanged() { preview.requestPaint(); }
-            }
-            Component.onCompleted: requestPaint()
         }
     }
 }
