@@ -22,6 +22,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QProcess>
 #include <QSettings>
 #include <QVersionNumber>
 #include <QSignalBlocker>
@@ -226,9 +227,24 @@ private:
 };
 #endif
 
-MainWindow::MainWindow(QObject *parent) : QObject(parent) {}
+MainWindow::MainWindow(QObject *parent) : QObject(parent) {
+#ifdef Q_OS_WIN
+    // 守护握手事件：仅托盘右键“退出 WGR”会 SetEvent；守护据此区分正常退出与非正常关闭。
+    // 事件名带 PID，避免用户退出后立刻重启时的旧事件干扰。
+    const QString evName =
+        QStringLiteral("Local\\WGR.GracefulExit.%1").arg(GetCurrentProcessId());
+    m_gracefulExitEvent =
+        CreateEventW(nullptr, TRUE, FALSE, reinterpret_cast<LPCWSTR>(evName.utf16()));
+#endif
+}
 
 MainWindow::~MainWindow() {
+#ifdef Q_OS_WIN
+    if (m_gracefulExitEvent) {
+        CloseHandle(m_gracefulExitEvent);
+        m_gracefulExitEvent = nullptr;
+    }
+#endif
     // 先停页码轮询线程再析构子对象，避免线程仍在引用 GUI 对象
     if (m_poller) {
         m_poller->active.store(false);
@@ -273,6 +289,67 @@ bool MainWindow::isSelfTestRun() const {
             return true;
     }
     return false;
+}
+
+#ifdef Q_OS_WIN
+bool MainWindow::guardMutexExists() const {
+    HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\WGRGuard_SingleInstance_v1");
+    if (!h) return false;
+    CloseHandle(h);
+    return true;
+}
+
+void MainWindow::signalGracefulExit() {
+    if (m_gracefulExitEvent) {
+        SetEvent(m_gracefulExitEvent);
+        debugLogMain("guard: tray exit -> graceful signal");
+    }
+}
+#endif
+
+void MainWindow::trySpawnGuard() {
+#ifdef Q_OS_WIN
+    if (isSelfTestRun()) return;
+    if (qEnvironmentVariableIsSet("WGR_DISABLE_GUARD")) return;
+    if (guardMutexExists()) return; // 已有守护在监控本进程（例如守护拉起的重启）
+    const QString appDir = QCoreApplication::applicationDirPath();
+    const QString guardPath = QDir(appDir).filePath(QStringLiteral("WGRGuard.exe"));
+    if (!QFile::exists(guardPath)) {
+        debugLogMain(QStringLiteral("guard: WGRGuard.exe not found, guard skipped"));
+        return;
+    }
+    const qint64 pid = GetCurrentProcessId();
+    QStringList args;
+    args << QStringLiteral("--pid") << QString::number(pid)
+         << QStringLiteral("--path") << QCoreApplication::applicationFilePath()
+         << QStringLiteral("--log") << QDir(appDir).filePath(QStringLiteral("wgr-guard.log"));
+    qint64 guardPid = 0;
+    const bool ok = QProcess::startDetached(guardPath, args, appDir, &guardPid);
+    debugLogMain(QStringLiteral("guard: spawn ok=%1 guardPid=%2 wgrPid=%3")
+                     .arg(ok ? 1 : 0).arg(guardPid).arg(pid));
+    if (!ok) {
+        debugLogMain(QStringLiteral("guard: spawn failed"));
+    }
+#else
+    Q_UNUSED(0);
+#endif
+}
+
+void MainWindow::startGuard() {
+#ifdef Q_OS_WIN
+    if (isSelfTestRun()) return;
+    if (qEnvironmentVariableIsSet("WGR_DISABLE_GUARD")) {
+        debugLogMain(QStringLiteral("guard: disabled by WGR_DISABLE_GUARD"));
+        return;
+    }
+    if (guardMutexExists()) {
+        debugLogMain(QStringLiteral("guard: already active, defer check"));
+        // 正常退出后立刻重启的短暂窗口：旧守护正在收尾，1.5s 后再确认是否需要拉起
+        QTimer::singleShot(1500, this, [this] { trySpawnGuard(); });
+        return;
+    }
+    trySpawnGuard();
+#endif
 }
 
 void MainWindow::checkForUpdates(bool manual) {
@@ -545,7 +622,8 @@ bool MainWindow::start() {
         dlg.exec();
     });
     QAction *actQuit = m_trayMenu->addAction("退出 WGR");
-    connect(actQuit, &QAction::triggered, this, &MainWindow::onQuit);
+    m_trayQuitAction = actQuit;
+    connect(actQuit, &QAction::triggered, this, &MainWindow::onTrayQuit);
     m_tray->setContextMenu(m_trayMenu);
     connect(m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason r) {
         if (r == QSystemTrayIcon::Trigger) onToggleAnnotation();
@@ -584,11 +662,32 @@ bool MainWindow::start() {
         QTimer::singleShot(450, this, [this] { showMajorUpdateIfNeeded(); });
     }
 #endif
+
+    // 守护进程：正常启动完成（EULA 已接受）后拉起 WGRGuard.exe；仅托盘退出允许其停止。
+    startGuard();
+
+#ifdef Q_OS_WIN
+    // 集成测试钩子（仅 exe 目录存在 WGR_DEBUG 时生效）：定时触发真实的托盘退出 QAction，
+    // 用于验证“托盘退出 -> 守护正常退出且不重启”路径。
+    if (QFile::exists(QDir(QCoreApplication::applicationDirPath()).filePath("WGR_DEBUG"))) {
+        bool ok = false;
+        const int trayExitMs = qEnvironmentVariableIntValue("WGR_TEST_TRAY_EXIT_MS", &ok);
+        if (ok && trayExitMs > 0 && m_trayQuitAction) {
+            debugLogMain(QStringLiteral("test hook: tray exit in %1 ms").arg(trayExitMs));
+            QTimer::singleShot(trayExitMs, this, [this] {
+                if (m_trayQuitAction) m_trayQuitAction->trigger();
+            });
+        }
+    }
+#endif
     return true;
 }
 
 void MainWindow::showMajorUpdateIfNeeded() {
 #ifdef WGR_QML_UI
+    // 守护自动重启属于后台恢复，不重复打扰用户（不弹“重大更新”弹窗）
+    if (QCoreApplication::arguments().contains(QStringLiteral("--guard-restart")))
+        return;
     QSettings s(settingsPath(), QSettings::IniFormat);
     if (s.value(QStringLiteral("ui/majorUpdateDismissed"), false).toBool())
         return;
@@ -895,6 +994,14 @@ void MainWindow::onToggleAnnotation() {
 void MainWindow::onStateChanged() {
     if (m_toolbar && m_overlay)
         m_toolbar->setUndoRedo(m_overlay->canUndo(), m_overlay->canRedo());
+}
+
+void MainWindow::onTrayQuit() {
+#ifdef Q_OS_WIN
+    // 只有托盘右键菜单“退出 WGR”会走这里：先通知守护正常退出，再执行原有退出保存
+    signalGracefulExit();
+#endif
+    onQuit();
 }
 
 void MainWindow::onQuit() {

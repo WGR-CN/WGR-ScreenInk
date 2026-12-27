@@ -34,6 +34,7 @@ private slots:
     void onToggleAnnotation();
     void onStateChanged();
     void onQuit();
+    void onTrayQuit();           // 托盘右键菜单“退出 WGR”：唯一允许守护退出的入口
     void checkSlideshow();      // 轮询 Office 放映窗口，自动进入/退出放映模式
     void exitSlideshow();       // 向放映窗口发送 Esc，结束放映
     void flipSlide(int delta);  // 向放映窗口发送翻页键：+1 下一页 / -1 上一页
@@ -49,6 +50,13 @@ private:
     void onUpdateReply(QNetworkReply *reply);
     void showMajorUpdateIfNeeded(); // UI-5：首次打开发行版显示“重大更新”液态玻璃弹窗
     bool isSelfTestRun() const; // 隔离/自动化自测中跳过自动联网检查
+    void startGuard();          // 守护：启动/确认 WGRGuard.exe 正在监控本进程
+    void trySpawnGuard();       // 延迟复查后真正拉起 WGRGuard.exe
+#ifdef Q_OS_WIN
+    bool guardMutexExists() const;
+    void signalGracefulExit();
+    void *m_gracefulExitEvent = nullptr; // Local\WGR.GracefulExit.<pid>
+#endif
     quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
     void pinZOrder();           // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
     int m_debounceCount = 0;    // 放映状态防抖：连续 2 个检测周期一致才切换模式
@@ -64,6 +72,7 @@ private:
     QSystemTrayIcon *m_tray = nullptr;
     QMenu *m_trayMenu = nullptr;
     QAction *m_autostartAction = nullptr;
+    QAction *m_trayQuitAction = nullptr;
     QTimer *m_officeTimer = nullptr;
     Tool m_lastDrawTool = Tool::Pen;
     bool m_slideshow = false;
