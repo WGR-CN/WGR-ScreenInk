@@ -131,6 +131,13 @@ void ToolbarShell::setDarkTheme(bool dark) {
     Q_UNUSED(dark);
 }
 
+void ToolbarShell::setFollowSystemTheme(bool enabled) {
+#ifdef WGR_QML_UI
+    if (m_implModern) { m_modern->setFollowSystemTheme(enabled); return; }
+#endif
+    Q_UNUSED(enabled);
+}
+
 void ToolbarShell::setGlassMode(const QString &mode) {
 #ifdef WGR_QML_UI
     if (m_implModern) { m_modern->setGlassMode(mode); return; }
@@ -225,6 +232,8 @@ void ToolbarShell::bindForward(QmlToolbar *t) {
     connect(t, &QmlToolbar::pageFlipRequested, this, &ToolbarShell::pageFlipRequested);
     connect(t, &QmlToolbar::autostartToggleRequested, this, &ToolbarShell::autostartToggleRequested);
     connect(t, &QmlToolbar::themeChanged, this, &ToolbarShell::themeChanged);
+    connect(t, &QmlToolbar::themeRequested, this, &ToolbarShell::themeRequested);
+    connect(t, &QmlToolbar::followSystemThemeRequested, this, &ToolbarShell::followSystemThemeRequested);
     connect(t, &QmlToolbar::glassModeRequested, this, &ToolbarShell::glassModeRequested);
     connect(t, &QmlToolbar::startupCollapsedRequested, this, &ToolbarShell::startupCollapsedRequested);
     connect(t, &QmlToolbar::slideshowAutoRequested, this, &ToolbarShell::slideshowAutoRequested);

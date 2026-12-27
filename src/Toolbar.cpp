@@ -84,7 +84,7 @@ public:
         setAttribute(Qt::WA_TranslucentBackground);
         setFixedSize(22, 88);
         setCursor(Qt::PointingHandCursor);
-        setToolTip("点击展开 WGR 工具栏");
+        setToolTip("点击展开 LumaInk 工具栏");
         m_arrow = arrow;
     }
 
@@ -291,7 +291,7 @@ Toolbar::Toolbar(QWidget *parent)
                         | Qt::NoDropShadowWindowHint) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_NoSystemBackground);
-    setWindowTitle("WGR 工具栏");
+    setWindowTitle("LumaInk 工具栏");
     setMouseTracking(true);
 
     // 外层留白给投影使用

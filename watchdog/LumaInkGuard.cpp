@@ -1,6 +1,7 @@
-// WGRGuard - WGR-ScreenInk 独立守护进程
-// 仅当 WGR 退出前收到托盘右键菜单“退出 WGR”发出的正常退出事件时才退出；
-// 其余任何退出（崩溃、任务管理器结束、外部终止等）都会自动重新拉起 WGR。
+// LumaInkGuard - LumaInk 独立守护进程（原 WGRGuard）
+// 正常退出仅限托盘右键菜单“退出 LumaInk”（GracefulExit 事件）；
+// 托盘右键“重启 LumaInk”发出 Restart 事件，守护保持存活并立即拉起新实例；
+// 其余任何退出（崩溃、任务管理器结束、外部终止等）都会自动重新拉起 LumaInk。
 // 系统关机/注销（WM_QUERYENDSESSION / WM_ENDSESSION）时不抢着重启，避免阻挡关机。
 // 许可证：GPL-3.0-or-later
 
@@ -23,8 +24,8 @@
 
 namespace {
 
-const wchar_t *kMutexName = L"Local\\WGRGuard_SingleInstance_v1";
-const wchar_t *kStopEventName = L"Local\\WGRGuard_Stop_v1";
+const wchar_t *kMutexName = L"Local\\LumaInkGuard_SingleInstance_v1";
+const wchar_t *kStopEventName = L"Local\\LumaInkGuard_Stop_v1";
 
 std::wstring g_logPath;
 volatile LONG g_shuttingDown = 0;
@@ -78,16 +79,16 @@ void logLine(const wchar_t *fmt, ...)
     CloseHandle(h);
 }
 
-std::wstring gracefulEventName(DWORD pid)
+std::wstring pidEventName(const wchar_t *prefix, DWORD pid)
 {
     wchar_t buf[96] = {0};
-    _snwprintf_s(buf, _countof(buf), _TRUNCATE, L"Local\\WGR.GracefulExit.%lu", pid);
+    _snwprintf_s(buf, _countof(buf), _TRUNCATE, L"Local\\LumaInk.%ls.%lu", prefix, pid);
     return std::wstring(buf);
 }
 
-HANDLE openGracefulEvent(DWORD pid, HANDLE process)
+HANDLE openPidEvent(const wchar_t *prefix, DWORD pid, HANDLE process)
 {
-    const std::wstring name = gracefulEventName(pid);
+    const std::wstring name = pidEventName(prefix, pid);
     for (int i = 0; i < 200; ++i) {
         HANDLE h = OpenEventW(SYNCHRONIZE, FALSE, name.c_str());
         if (h) return h;
@@ -115,9 +116,9 @@ HWND createShutdownWindow(HINSTANCE inst)
     WNDCLASSW wc = {};
     wc.lpfnWndProc = shutdownWndProc;
     wc.hInstance = inst;
-    wc.lpszClassName = L"WGRGuardShutdownWindow";
+    wc.lpszClassName = L"LumaInkGuardShutdownWindow";
     RegisterClassW(&wc);
-    return CreateWindowExW(0, wc.lpszClassName, L"WGRGuard", WS_POPUP,
+    return CreateWindowExW(0, wc.lpszClassName, L"LumaInkGuard", WS_POPUP,
                            0, 0, 0, 0, nullptr, nullptr, inst, nullptr);
 }
 
@@ -130,24 +131,24 @@ void pumpMessages()
     }
 }
 
-bool launchWgr(const std::wstring &wgrPath, const std::wstring &workDir,
-               DWORD &pidOut, HANDLE &procOut, DWORD &errOut)
+bool launchLumaInk(const std::wstring &appPath, const std::wstring &workDir,
+                   DWORD &pidOut, HANDLE &procOut, DWORD &errOut)
 {
     pidOut = 0;
     procOut = nullptr;
     errOut = 0;
-    if (GetFileAttributesW(wgrPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+    if (GetFileAttributesW(appPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
         errOut = ERROR_FILE_NOT_FOUND;
         return false;
     }
-    std::wstring cmd = L"\"" + wgrPath + L"\" --guard-restart";
+    std::wstring cmd = L"\"" + appPath + L"\" --guard-restart";
     std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
     cmdBuf.push_back(L'\0');
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi = {};
-    const BOOL ok = CreateProcessW(wgrPath.c_str(), cmdBuf.data(), nullptr, nullptr,
+    const BOOL ok = CreateProcessW(appPath.c_str(), cmdBuf.data(), nullptr, nullptr,
                                    FALSE, 0, nullptr, workDir.c_str(), &si, &pi);
     if (!ok) {
         errOut = GetLastError();
@@ -174,12 +175,31 @@ bool interruptibleSleep(DWORD ms, HANDLE stopEvent)
     return true;
 }
 
-enum class ExitKind { Abnormal, Graceful, Stopped, Shutdown };
+enum class ExitKind { Abnormal, Graceful, Restarted, Stopped, Shutdown };
 
-ExitKind monitorProcess(HANDLE process, HANDLE gracefulEvent, HANDLE stopEvent, DWORD &exitCode)
+ExitKind monitorProcess(HANDLE process, HANDLE gracefulEvent, HANDLE restartEvent,
+                        HANDLE stopEvent, DWORD &exitCode)
 {
-    HANDLE waits[3] = {process, stopEvent, gracefulEvent};
-    DWORD count = gracefulEvent ? 3 : 2;
+    HANDLE waits[4] = {};
+    DWORD count = 0;
+    const DWORD procIdx = count;
+    waits[count++] = process;
+    int stopIdx = -1;
+    int gracefulIdx = -1;
+    int restartIdx = -1;
+    if (stopEvent) {
+        stopIdx = static_cast<int>(count);
+        waits[count++] = stopEvent;
+    }
+    if (gracefulEvent) {
+        gracefulIdx = static_cast<int>(count);
+        waits[count++] = gracefulEvent;
+    }
+    if (restartEvent) {
+        restartIdx = static_cast<int>(count);
+        waits[count++] = restartEvent;
+    }
+
     for (;;) {
         pumpMessages();
         if (InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0) {
@@ -187,24 +207,39 @@ ExitKind monitorProcess(HANDLE process, HANDLE gracefulEvent, HANDLE stopEvent, 
             return ExitKind::Shutdown;
         }
         const DWORD r = WaitForMultipleObjects(count, waits, FALSE, 200);
-        if (r == WAIT_OBJECT_0) {
+        if (r == WAIT_OBJECT_0 + procIdx) {
             GetExitCodeProcess(process, &exitCode);
             pumpMessages();
+            if (restartEvent && WaitForSingleObject(restartEvent, 0) == WAIT_OBJECT_0)
+                return ExitKind::Restarted;
             if (gracefulEvent && WaitForSingleObject(gracefulEvent, 0) == WAIT_OBJECT_0)
                 return ExitKind::Graceful;
             if (InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0)
                 return ExitKind::Shutdown;
             return ExitKind::Abnormal;
         }
-        if (r == WAIT_OBJECT_0 + 1) {
+        if (stopIdx >= 0 && r == WAIT_OBJECT_0 + static_cast<DWORD>(stopIdx)) {
             GetExitCodeProcess(process, &exitCode);
             InterlockedExchange(&g_stopRequested, 1);
             return ExitKind::Stopped;
         }
-        if (gracefulEvent && r == WAIT_OBJECT_0 + 2) {
+        if (gracefulIdx >= 0 && r == WAIT_OBJECT_0 + static_cast<DWORD>(gracefulIdx)) {
             WaitForSingleObject(process, 5000);
             GetExitCodeProcess(process, &exitCode);
+            if (restartEvent && WaitForSingleObject(restartEvent, 0) == WAIT_OBJECT_0)
+                return ExitKind::Restarted;
             return ExitKind::Graceful;
+        }
+        if (restartIdx >= 0 && r == WAIT_OBJECT_0 + static_cast<DWORD>(restartIdx)) {
+            WaitForSingleObject(process, 5000);
+            GetExitCodeProcess(process, &exitCode);
+            if (InterlockedCompareExchange(&g_shuttingDown, 0, 0) != 0)
+                return ExitKind::Shutdown;
+            if (stopEvent && WaitForSingleObject(stopEvent, 0) == WAIT_OBJECT_0) {
+                InterlockedExchange(&g_stopRequested, 1);
+                return ExitKind::Stopped;
+            }
+            return ExitKind::Restarted;
         }
         if (r == WAIT_TIMEOUT) continue;
         if (r == WAIT_FAILED) {
@@ -233,7 +268,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
 
     bool stopMode = false;
     DWORD initialPid = 0;
-    std::wstring wgrPath;
+    std::wstring appPath;
 
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = lowerArg(argv[i]);
@@ -242,7 +277,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
         } else if (a == L"--pid" && i + 1 < argc) {
             initialPid = static_cast<DWORD>(wcstoul(argv[++i], nullptr, 10));
         } else if (a == L"--path" && i + 1 < argc) {
-            wgrPath = argv[++i];
+            appPath = argv[++i];
         } else if (a == L"--log" && i + 1 < argc) {
             g_logPath = argv[++i];
         }
@@ -250,8 +285,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     LocalFree(argv);
 
     const std::wstring dir = exeDir();
-    if (wgrPath.empty()) wgrPath = joinPath(dir, L"WGR.exe");
-    if (g_logPath.empty()) g_logPath = joinPath(dir, L"wgr-guard.log");
+    if (appPath.empty()) appPath = joinPath(dir, L"LumaInk.exe");
+    if (g_logPath.empty()) g_logPath = joinPath(dir, L"lumaink-guard.log");
 
     if (stopMode) {
         HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, kStopEventName);
@@ -285,21 +320,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
     }
 
     std::wstring workDir = dir;
-    const size_t slash = wgrPath.find_last_of(L"\\/");
-    if (slash != std::wstring::npos) workDir = wgrPath.substr(0, slash);
+    const size_t slash = appPath.find_last_of(L"\\/");
+    if (slash != std::wstring::npos) workDir = appPath.substr(0, slash);
 
     HANDLE stopEvent = CreateEventW(nullptr, FALSE, FALSE, kStopEventName);
     HWND hidden = createShutdownWindow(inst);
     pumpMessages();
 
-    logLine(L"guard start pid=%lu wgr=%ls log=%ls", GetCurrentProcessId(), wgrPath.c_str(), g_logPath.c_str());
+    logLine(L"guard start pid=%lu app=%ls log=%ls", GetCurrentProcessId(), appPath.c_str(), g_logPath.c_str());
 
     HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, initialPid);
     DWORD pid = initialPid;
     if (process) {
-        logLine(L"monitoring WGR pid=%lu", pid);
+        logLine(L"monitoring LumaInk pid=%lu", pid);
     } else {
-        logLine(L"WGR pid=%lu not running at attach (err=%lu); treating as abnormal", initialPid, GetLastError());
+        logLine(L"LumaInk pid=%lu not running at attach (err=%lu); treating as abnormal", initialPid, GetLastError());
     }
 
     DWORD exitCode = 0;
@@ -308,11 +343,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
 
     for (;;) {
         HANDLE graceful = nullptr;
+        HANDLE restartEv = nullptr;
         if (process) {
-            graceful = openGracefulEvent(pid, process);
-            if (!graceful) logLine(L"graceful event not found yet for pid=%lu; will treat exit as abnormal unless created later", pid);
-            ExitKind kind = monitorProcess(process, graceful, stopEvent, exitCode);
+            graceful = openPidEvent(L"GracefulExit", pid, process);
+            restartEv = openPidEvent(L"Restart", pid, process);
+            if (!graceful)
+                logLine(L"graceful event not found yet for pid=%lu; will treat exit as abnormal unless created later", pid);
+            ExitKind kind = monitorProcess(process, graceful, restartEv, stopEvent, exitCode);
             if (graceful) CloseHandle(graceful);
+            if (restartEv) CloseHandle(restartEv);
             CloseHandle(process);
             process = nullptr;
 
@@ -321,17 +360,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
                 break;
             }
             if (kind == ExitKind::Stopped) {
-                logLine(L"maintenance stop -> guard exiting (WGR pid=%lu left running)", pid);
+                logLine(L"maintenance stop -> guard exiting (LumaInk pid=%lu left running)", pid);
                 break;
             }
             if (kind == ExitKind::Shutdown) {
-                logLine(L"system shutdown/logoff detected -> not restarting WGR (pid=%lu)", pid);
+                logLine(L"system shutdown/logoff detected -> not restarting LumaInk (pid=%lu)", pid);
                 break;
             }
-            const ULONGLONG lived = GetTickCount64() - startTick;
-            if (lived < 3000) restartDelay = restartDelay < 5000 ? restartDelay * 2 : 5000;
-            else restartDelay = 500;
-            logLine(L"abnormal exit pid=%lu code=%lu -> restarting WGR in %lu ms", pid, exitCode, restartDelay);
+            if (kind == ExitKind::Restarted) {
+                logLine(L"restart requested via tray menu pid=%lu code=%lu -> relaunching LumaInk", pid, exitCode);
+                restartDelay = 250;
+            } else {
+                const ULONGLONG lived = GetTickCount64() - startTick;
+                if (lived < 3000) restartDelay = restartDelay < 5000 ? restartDelay * 2 : 5000;
+                else restartDelay = 500;
+                logLine(L"abnormal exit pid=%lu code=%lu -> restarting LumaInk in %lu ms", pid, exitCode, restartDelay);
+            }
         }
 
         if (!interruptibleSleep(restartDelay, stopEvent)) {
@@ -345,8 +389,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
         DWORD newPid = 0;
         HANDLE newProc = nullptr;
         DWORD err = 0;
-        if (!launchWgr(wgrPath, workDir, newPid, newProc, err)) {
-            logLine(L"restart WGR failed err=%lu path=%ls -> retry", err, wgrPath.c_str());
+        if (!launchLumaInk(appPath, workDir, newPid, newProc, err)) {
+            logLine(L"restart LumaInk failed err=%lu path=%ls -> retry", err, appPath.c_str());
             if (!interruptibleSleep(1500, stopEvent)) break;
             continue;
         }
@@ -354,7 +398,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
         process = newProc;
         startTick = GetTickCount64();
         restartDelay = 500;
-        logLine(L"restarted WGR newPid=%lu", pid);
+        logLine(L"restarted LumaInk newPid=%lu", pid);
     }
 
     if (stopEvent) CloseHandle(stopEvent);

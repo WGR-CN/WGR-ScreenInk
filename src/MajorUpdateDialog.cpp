@@ -1,5 +1,5 @@
-// WGR - Writing Glass Realtime | 开发者：WGR
-// UI-5 重大更新弹窗实现：WgrMajorUpdate.qml + WgrGlassPanel 液态玻璃材质。
+// LumaInk (原 WGR - Writing Glass Realtime) | 开发者：WGR
+// LumaInk v1.3 重大更新弹窗实现：WgrMajorUpdate.qml + WgrGlassPanel 液态玻璃材质。
 #include "MajorUpdateDialog.h"
 
 #include <QApplication>
@@ -23,10 +23,10 @@ MajorUpdateDialog::MajorUpdateDialog(bool dark, QWidget *parent)
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_NoSystemBackground);
     setAttribute(Qt::WA_DeleteOnClose, false);
-    setWindowTitle(QStringLiteral("重大更新 - WGR"));
+    setWindowTitle(QStringLiteral("重大更新 - LumaInk"));
     if (QApplication::windowIcon().isNull() == false)
         setWindowIcon(QApplication::windowIcon());
-    setFixedSize(560, 500);
+    setFixedSize(560, 560);
 
     m_view = new QQuickWidget(this);
     m_view->setResizeMode(QQuickWidget::SizeViewToRootObject);

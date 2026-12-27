@@ -42,6 +42,7 @@ public:
     void showCollapsed();                   // 启动即贴边收起
     void setAutostart(bool on);             // 宿主推送当前自启状态
     void setDarkTheme(bool dark);           // 宿主推送当前深浅主题
+    void setFollowSystemTheme(bool enabled); // LumaInk v1.3：是否跟随系统深浅主题
     void setGlassMode(const QString &mode); // UI-4：玻璃模式 auto/on/off（同时回写桥供设置中心显示）
     void setStartupCollapsed(bool collapsed); // Settings-2：启动收起状态（桥镜像）
     void setSlideshowAuto(bool enabled);    // Settings-2：放映自动联动状态（桥镜像）
@@ -79,7 +80,9 @@ signals:
     void exitSlideshowRequested();
     void pageFlipRequested(int delta);
     void autostartToggleRequested();        // QML 菜单切换开机自启（宿主回写 setAutostart）
-    void themeChanged(bool dark);           // QML 内切换深浅主题（宿主即时写入 settings）
+    void themeChanged(bool dark);           // 兼容旧监听：保留信号声明，但不再由宿主 setDarkTheme 触发
+    void themeRequested(bool dark);         // 用户手动切换深浅主题（自动关闭跟随系统）
+    void followSystemThemeRequested(bool enabled); // 用户切换“跟随系统”开关
     // Settings-2：设置中心请求（宿主校验 + 落盘 + 回写桥）
     void glassModeRequested(const QString &mode);
     void startupCollapsedRequested(bool collapsed);

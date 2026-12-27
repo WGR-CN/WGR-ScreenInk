@@ -1,7 +1,8 @@
 #pragma once
-// WGR - Writing Glass Realtime | 开发者：WGR
+// LumaInk (原 WGR - Writing Glass Realtime) | 开发者：WGR | GPL-3.0-or-later
 #include <atomic>
 #include <QObject>
+#include <QString>
 #include "Common.h"
 
 class Overlay;
@@ -34,7 +35,9 @@ private slots:
     void onToggleAnnotation();
     void onStateChanged();
     void onQuit();
-    void onTrayQuit();           // 托盘右键菜单“退出 WGR”：唯一允许守护退出的入口
+    void onTrayQuit();           // 托盘右键菜单“退出 LumaInk”：唯一允许守护退出的入口
+    void onTrayRestart();        // 托盘右键菜单“重启 LumaInk”：由守护原进程重新拉起
+    void refreshSystemTheme();   // 跟随系统时轮询/同步 Windows 深浅主题
     void checkSlideshow();      // 轮询 Office 放映窗口，自动进入/退出放映模式
     void exitSlideshow();       // 向放映窗口发送 Esc，结束放映
     void flipSlide(int delta);  // 向放映窗口发送翻页键：+1 下一页 / -1 上一页
@@ -46,7 +49,10 @@ private:
     void raiseTopmost(QWidget *w);
     void setAutostart(bool on); // 开机自启：HKCU Run 键 + settings.ini 记录
     void applyDefaultSettings(); // Settings-2：恢复可配置默认值（不触碰自启/界面模式/EULA）
-    void checkForUpdates(bool manual); // UI-5 发行版：检查 GitHub Releases 最新发行版
+    void applyTheme(bool dark, bool persist = true); // 应用深浅主题并同步桥/弹窗
+    void setFollowSystemTheme(bool enabled);         // 开启/关闭跟随系统（默认开启）
+    bool systemThemeIsDark() const;                  // 读取 Windows AppsUseLightTheme（隔离测试可文件注入）
+    void checkForUpdates(bool manual); // LumaInk：检查 GitHub Releases 最新发行版
     void onUpdateReply(QNetworkReply *reply);
     void showMajorUpdateIfNeeded(); // UI-5：首次打开发行版显示“重大更新”液态玻璃弹窗
     bool isSelfTestRun() const; // 隔离/自动化自测中跳过自动联网检查
@@ -55,7 +61,9 @@ private:
 #ifdef Q_OS_WIN
     bool guardMutexExists() const;
     void signalGracefulExit();
-    void *m_gracefulExitEvent = nullptr; // Local\WGR.GracefulExit.<pid>
+    bool hasRestartEvent() const { return m_restartEvent != nullptr; }
+    void *m_gracefulExitEvent = nullptr; // Local\LumaInk.GracefulExit.<pid>
+    void *m_restartEvent = nullptr;      // Local\LumaInk.Restart.<pid>
 #endif
     quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
     void pinZOrder();           // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
@@ -72,8 +80,14 @@ private:
     QSystemTrayIcon *m_tray = nullptr;
     QMenu *m_trayMenu = nullptr;
     QAction *m_autostartAction = nullptr;
+    QAction *m_trayRestartAction = nullptr;
     QAction *m_trayQuitAction = nullptr;
     QTimer *m_officeTimer = nullptr;
+    QTimer *m_systemThemeTimer = nullptr;
+    bool m_followSystemTheme = true; // ui/followSystemTheme（LumaInk v1.3 默认开启）
+    bool m_darkTheme = true;         // 当前生效主题
+    bool m_lastObservedSystemDark = false;
+    bool m_systemThemeSeen = false;
     Tool m_lastDrawTool = Tool::Pen;
     bool m_slideshow = false;
     bool m_slideshowAuto = true;   // Settings-2：ui/slideshowAuto（关闭时不做 PowerPoint 自动联动）

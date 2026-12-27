@@ -9,6 +9,7 @@ Item {
     signal toggled()
 
     width: 39; height: 24
+    opacity: enabled ? 1.0 : 0.45
     scale: tap.pressed ? 0.96 : 1.0
     Behavior on scale {
         NumberAnimation {
@@ -82,7 +83,7 @@ Item {
         Behavior on color { ColorAnimation { duration: WgrTheme.durGlass } }
     }
 
-    HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+    HoverHandler { id: hover; enabled: root.enabled; cursorShape: Qt.PointingHandCursor }
     // 状态由宿主/父级绑定驱动：点击只发出请求，避免内部赋值打断外部属性绑定
-    TapHandler { id: tap; onTapped: root.toggled() }
+    TapHandler { id: tap; enabled: root.enabled; onTapped: root.toggled() }
 }

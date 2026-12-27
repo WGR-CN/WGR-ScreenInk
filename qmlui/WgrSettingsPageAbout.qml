@@ -1,6 +1,6 @@
 import QtQuick
 
-// Settings-2 关于与维护（UI-5 延续）：保留 4 条“说明”徽标 + 真实诊断与两步确认重置。
+// LumaInk 关于与维护（原 WGR；v1.3：精简版本信息，保留真实诊断与两步确认重置）。
 Item {
     id: page
 
@@ -54,14 +54,9 @@ Item {
                     }
                 }
                 WgrSettingRow {
-                    title: "版本信息"
-                    description: "WGR-ScreenInk 现代 UI 发行版"
-                    badge: "说明"
-                }
-                WgrSettingRow {
-                    showDivider: true
-                    title: "构建类型"
-                    description: "UI-5 发行版构建，启用 modern 界面"
+                    objectName: "rowVersionInfo"
+                    title: "版本"
+                    description: "LumaInk v1.3"
                     badge: "说明"
                 }
                 WgrSettingRow {
@@ -205,7 +200,7 @@ Item {
                         Text {
                             objectName: "diagEngine"
                             width: parent.width
-                            text: "引擎：Qt " + bridge.qtVersion + " · " + bridge.appVersion
+                            text: "引擎：Qt " + bridge.qtVersion + " · LumaInk " + bridge.appVersion
                                   + " · " + (WgrTheme.dark ? "深色" : "浅色")
                             font { family: WgrTheme.fontFamily; pixelSize: 10 }
                             color: WgrTheme.t.textDim

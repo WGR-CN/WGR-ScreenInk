@@ -17,6 +17,7 @@ class WgrBridge : public QObject {
     Q_PROPERTY(bool canUndo READ canUndo WRITE setCanUndo NOTIFY canUndoChanged)
     Q_PROPERTY(bool canRedo READ canRedo WRITE setCanRedo NOTIFY canRedoChanged)
     Q_PROPERTY(bool darkMode READ darkMode WRITE setDarkMode NOTIFY darkModeChanged)
+    Q_PROPERTY(bool followSystemTheme READ followSystemTheme NOTIFY followSystemThemeChanged)
     Q_PROPERTY(bool slideshow READ slideshow WRITE setSlideshow NOTIFY slideshowChanged)
     Q_PROPERTY(int pageCurrent READ pageCurrent WRITE setPageCurrent NOTIFY pageInfoChanged)
     Q_PROPERTY(int pageTotal READ pageTotal WRITE setPageTotal NOTIFY pageInfoChanged)
@@ -53,6 +54,8 @@ public:
     void setCanRedo(bool v);
     bool darkMode() const { return m_darkMode; }
     void setDarkMode(bool v);
+    bool followSystemTheme() const { return m_followSystemTheme; }
+    void setFollowSystemTheme(bool v);
     bool slideshow() const { return m_slideshow; }
     void setSlideshow(bool v);
     int pageCurrent() const { return m_pageCurrent; }
@@ -64,7 +67,7 @@ public:
     bool autostart() const { return m_autostart; }
     void setAutostart(bool v);
     QString popupOpen() const { return m_popup; }
-    QString appVersion() const { return QStringLiteral("v1.2-m3"); }
+    QString appVersion() const { return QStringLiteral("v1.3"); }
     bool liveBackdrop() const { return m_liveBackdrop; }
     void setLiveBackdrop(bool v);
     QString glassBackend() const { return m_glassBackend; }
@@ -102,6 +105,9 @@ signals:
     void exitShowRequested();
     void pageFlipRequested(int delta);
     void autostartToggleRequested();
+    // LumaInk v1.3：主题切换与跟随系统均由用户显式请求，宿主落盘并回写桥
+    void themeRequested(bool dark);
+    void followSystemThemeRequested(bool enabled);
     void glassRegionsUpdated(const QVariantList &regions);
     // Settings-2：QML 只发出请求，宿主负责校验、落盘并回写状态（避免虚假控件）
     void glassModeRequested(const QString &mode);
@@ -121,6 +127,7 @@ signals:
     void canUndoChanged(bool v);
     void canRedoChanged(bool v);
     void darkModeChanged(bool v);
+    void followSystemThemeChanged(bool v);
     void slideshowChanged(bool v);
     void pageInfoChanged();
     void collapsedChanged(bool v);
@@ -153,6 +160,8 @@ public slots:
     Q_INVOKABLE void requestResetSettings() { emit resetSettingsRequested(); }
     Q_INVOKABLE void requestAutoCheckUpdate(bool enabled) { emit autoCheckUpdateRequested(enabled); }
     Q_INVOKABLE void requestCheckUpdate() { emit checkUpdateRequested(); }
+    Q_INVOKABLE void requestTheme(bool dark) { emit themeRequested(dark); }
+    Q_INVOKABLE void requestFollowSystemTheme(bool enabled) { emit followSystemThemeRequested(enabled); }
 
 private:
     int m_qmlTool = 2;            // 默认鼠标/箭头模式（QML 语义 0 画笔 / 1 荧光笔 / 2 鼠标 / 3 橡皮）
@@ -161,6 +170,7 @@ private:
     bool m_canUndo = false;
     bool m_canRedo = false;
     bool m_darkMode = true;
+    bool m_followSystemTheme = true;
     bool m_slideshow = false;
     int m_pageCurrent = 0;
     int m_pageTotal = 0;

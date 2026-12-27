@@ -42,6 +42,12 @@ void WgrBridge::setDarkMode(bool v) {
     emit darkModeChanged(v);
 }
 
+void WgrBridge::setFollowSystemTheme(bool v) {
+    if (m_followSystemTheme == v) return;
+    m_followSystemTheme = v;
+    emit followSystemThemeChanged(v);
+}
+
 void WgrBridge::setSlideshow(bool v) {
     if (m_slideshow == v) return;
     m_slideshow = v;

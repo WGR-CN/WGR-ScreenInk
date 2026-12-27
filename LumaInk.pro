@@ -1,17 +1,18 @@
-# WGR - Writing Glass Realtime（屏幕批注软件）
+# LumaInk（原 WGR - Writing Glass Realtime，屏幕批注软件）
 # 开发者：WGR | 许可证：GPL-3.0-or-later
 QT       += core gui widgets network
 CONFIG   += c++17
 TEMPLATE  = app
-TARGET    = WGR
+TARGET    = LumaInk
+RC_ICONS  = assets/lumaink.ico
 
-VERSION                = 1.0.0.0
-QMAKE_TARGET_PRODUCT   = "WGR (Writing Glass Realtime)"
+VERSION                = 1.3.0.0
+QMAKE_TARGET_PRODUCT   = "LumaInk"
 QMAKE_TARGET_COMPANY   = "WGR"
-QMAKE_TARGET_DESCRIPTION = "WGR - Writing Glass Realtime screen annotation"
+QMAKE_TARGET_DESCRIPTION = "LumaInk screen annotation (formerly WGR-ScreenInk)"
 QMAKE_TARGET_COPYRIGHT = "Copyright (c) 2026 WGR. GPL-3.0-or-later."
-QMAKE_TARGET_ORIGINAL_FILENAME = "WGR.exe"
-QMAKE_TARGET_INTERNALNAME = "WGR"
+QMAKE_TARGET_ORIGINAL_FILENAME = "LumaInk.exe"
+QMAKE_TARGET_INTERNALNAME = "LumaInk"
 
 SOURCES += \
     src/main.cpp \

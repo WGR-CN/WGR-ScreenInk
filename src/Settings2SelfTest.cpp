@@ -488,8 +488,10 @@ bool Settings2SelfTest::testStartupAndOpen() {
             && findText(QStringLiteral("批注")) && findText(QStringLiteral("手势"))
             && findText(QStringLiteral("快捷键")) && findText(QStringLiteral("关于")),
         QStringLiteral("六个设置导航项全部可见（通用/外观/批注/手势/快捷键/关于）"));
-    rec(findText(QStringLiteral("UI-5 发行版")) != nullptr,
-        QStringLiteral("版本条如实标注 UI-5 发行版"));
+    rec(findText(QStringLiteral("LumaInk v1.3")) != nullptr
+            && findText(QStringLiteral("UI-5 发行版")) == nullptr
+            && findText(QStringLiteral("v1.2-m3")) == nullptr,
+        QStringLiteral("版本条仅显示 LumaInk v1.3，无 UI-5 / 旧版本残留"));
 
     // 深色基线六页截图（实际候选进程渲染 + 中性复杂底合成）
     captureTour(QStringLiteral("dark"));
@@ -687,21 +689,29 @@ bool Settings2SelfTest::testAnnotationPage() {
 
 bool Settings2SelfTest::testAppearanceThemeAndTour() {
     gotoPage(1);
-    rec(findText(QStringLiteral("主题外观")) && findText(QStringLiteral("设计规范"))
-            && findText(QStringLiteral("玻璃效果")),
-        QStringLiteral("外观页保留主题外观/设计规范/玻璃效果卡片"));
-    QList<QQuickItem *> sw = findSwitches();
-    rec(sw.size() == 1 && sw[0]->property("checked").toBool() == m_bridge->darkMode(),
-        QStringLiteral("外观页仅 1 个真实开关（深浅主题）且状态与后端一致"),
-        QStringLiteral("switches=%1 checked=%2 dark=%3")
-            .arg(sw.size()).arg(sw.isEmpty() ? -1 : sw[0]->property("checked").toBool())
-            .arg(m_bridge->darkMode()));
-    rec(countVisibleText(QStringLiteral("说明")) == 4,
-        QStringLiteral("外观页保留 4 个“说明”徽标（玻璃状态 + 设计规范 3 条）"),
+    rec(findText(QStringLiteral("主题外观")) && findText(QStringLiteral("玻璃效果"))
+            && !findText(QStringLiteral("设计规范")) && !findText(QStringLiteral("设计概览")),
+        QStringLiteral("外观页仅保留主题外观/玻璃效果卡片，已删除设计规范（设计概览）模块"));
+    QQuickItem *swFollow = findByName(QStringLiteral("switchFollowSystemTheme"));
+    QQuickItem *swTheme = findByName(QStringLiteral("switchTheme"));
+    const QVariant followSetting = settingsValue(QStringLiteral("ui/followSystemTheme"));
+    rec(swFollow && swTheme && swFollow->property("checked").toBool()
+            && swTheme->property("checked").toBool() == m_bridge->darkMode()
+            && m_bridge->followSystemTheme()
+            && (!followSetting.isValid() || followSetting.toBool()),
+        QStringLiteral("外观页 2 个真实开关：跟随系统默认开启且与后端一致，深浅主题状态一致"),
+        QStringLiteral("follow=%1 followChecked=%2 dark=%3 themeChecked=%4 saved=%5")
+            .arg(m_bridge->followSystemTheme())
+            .arg(swFollow ? swFollow->property("checked").toBool() : -1)
+            .arg(m_bridge->darkMode())
+            .arg(swTheme ? swTheme->property("checked").toBool() : -1)
+            .arg(followSetting.isValid() ? followSetting.toString() : QStringLiteral("<default>")));
+    rec(countVisibleText(QStringLiteral("说明")) == 1,
+        QStringLiteral("外观页仅保留 1 个“说明”徽标（玻璃状态），设计规范 3 条已移除"),
         QStringLiteral("count=%1").arg(countVisibleText(QStringLiteral("说明"))));
-    rec(findText(QStringLiteral("品牌强调色")) && findText(QStringLiteral("图标描边"))
-            && findText(QStringLiteral("圆角体系")),
-        QStringLiteral("设计规范行展示真实品牌色/图标描边/圆角"));
+    rec(!findText(QStringLiteral("品牌强调色")) && !findText(QStringLiteral("图标描边"))
+            && !findText(QStringLiteral("圆角体系")),
+        QStringLiteral("设计规范行（品牌色/图标描边/圆角）已彻底移除"));
     const QString expectGlassDesc = m_bridge->liveBackdrop()
         ? QStringLiteral("实时 GPU 背景模糊") : QStringLiteral("自包含半透明玻璃材质，未启用系统实时背景模糊");
     QQuickItem *glassDescItem = findItem([&](QQuickItem *it) {
@@ -711,8 +721,9 @@ bool Settings2SelfTest::testAppearanceThemeAndTour() {
         QStringLiteral("玻璃状态文案如实反映当前实时/伪玻璃"),
         QStringLiteral("live=%1 backend=%2 desc=%3")
             .arg(m_bridge->liveBackdrop() ? 1 : 0).arg(m_bridge->glassBackend(), expectGlassDesc));
-    rec(findText(QStringLiteral("未实现")) != nullptr,
-        QStringLiteral("“跟随系统”未实现项如实标注“未实现”，无虚假开关"));
+    QQuickItem *followTitle = findText(QStringLiteral("跟随系统"));
+    rec(followTitle != nullptr && findText(QStringLiteral("未实现")) == nullptr,
+        QStringLiteral("“跟随系统”为真实可用项，不再标注未实现"));
 
     // 玻璃模式真实切换：自动 -> 关闭 -> 自动
     QQuickItem *cGlass = findByName(QStringLiteral("choiceGlassMode"));
@@ -742,27 +753,35 @@ bool Settings2SelfTest::testAppearanceThemeAndTour() {
             .arg(settingsString(QStringLiteral("ui/glass")), m_bridge->glassMode(), m_qt->glassMode(),
                  m_bridge->glassBackend()).arg(m_bridge->liveBackdrop() ? 1 : 0));
 
-    // 深浅主题：真实开关切换 + 即落盘 + QML 主题显示
-    sw = findSwitches();
-    rec(!sw.isEmpty(), QStringLiteral("找到外观页深浅主题开关"));
-    if (!sw.isEmpty()) {
-        scrollToItem(sw[0]);
-        sw = findSwitches();
-        if (!sw.isEmpty()) clickQuickItem(sw[0]);
+    // 深浅主题：真实开关切换 + 即落盘 + 自动关闭跟随系统 + QML 主题显示
+    QQuickItem *swThemeToggle = findByName(QStringLiteral("switchTheme"));
+    rec(swThemeToggle != nullptr, QStringLiteral("找到外观页深浅主题开关"));
+    if (swThemeToggle) {
+        scrollToItem(swThemeToggle);
+        swThemeToggle = findByName(QStringLiteral("switchTheme"));
+        if (swThemeToggle) clickQuickItem(swThemeToggle);
         pump(320);
+        QQuickItem *swFollowAfter = findByName(QStringLiteral("switchFollowSystemTheme"));
         rec(!m_bridge->darkMode() && settingsString(QStringLiteral("ui/theme")) == QLatin1String("light")
+                && !m_bridge->followSystemTheme()
+                && !settingsBool(QStringLiteral("ui/followSystemTheme"), true)
+                && swFollowAfter && !swFollowAfter->property("checked").toBool()
                 && findText(QStringLiteral("浅色主题")) != nullptr,
-            QStringLiteral("设置中心切换主题开关 → 浅色即时生效/落盘/主题徽标更新"),
-            QStringLiteral("dark=%1 settings=%2 lightChip=%3")
+            QStringLiteral("设置中心切换主题开关 → 浅色即时生效/落盘，并关闭跟随系统"),
+            QStringLiteral("dark=%1 settings=%2 follow=%3 followIni=%4 lightChip=%5")
                 .arg(m_bridge->darkMode()).arg(settingsString(QStringLiteral("ui/theme")))
+                .arg(m_bridge->followSystemTheme())
+                .arg(settingsBool(QStringLiteral("ui/followSystemTheme"), true))
                 .arg(findText(QStringLiteral("浅色主题")) ? 1 : 0));
     }
     // 浅色主题六页截图
     captureTour(QStringLiteral("light"));
     gotoPage(1);
-    QQuickItem *swLight = findSwitches().value(0);
-    rec(swLight && !swLight->property("checked").toBool(),
-        QStringLiteral("浅色主题下外观页开关状态为未勾选"));
+    QQuickItem *swLight = findByName(QStringLiteral("switchTheme"));
+    QQuickItem *swFollowLight = findByName(QStringLiteral("switchFollowSystemTheme"));
+    rec(swLight && !swLight->property("checked").toBool()
+            && swFollowLight && !swFollowLight->property("checked").toBool(),
+        QStringLiteral("浅色主题下外观页主题开关未勾选、跟随系统已关闭"));
     // 保持浅色进入后续“恢复默认设置”验证
     return true;
 }
@@ -798,12 +817,15 @@ bool Settings2SelfTest::testGestureAndShortcuts() {
 bool Settings2SelfTest::testAboutResetAndDiagnostics() {
     gotoPage(5);
     rec(findText(QStringLiteral("版本信息")) && findText(QStringLiteral("开源许可"))
-            && findText(QStringLiteral("维护与诊断")),
-        QStringLiteral("关于页包含版本信息/开源许可/维护与诊断"));
+            && findText(QStringLiteral("维护与诊断"))
+            && findText(QStringLiteral("LumaInk v1.3")) != nullptr,
+        QStringLiteral("关于页包含版本信息(LumaInk v1.3)/开源许可/维护与诊断"));
     rec(findSwitches().size() == 1 && findByName(QStringLiteral("switchAutoCheckUpdate"))
             && findText(QStringLiteral("自动检查更新"))
-            && countVisibleText(QStringLiteral("说明")) == 4,
-        QStringLiteral("关于页保留 4 个只读“说明”徽标并新增“自动检查更新”真实开关"),
+            && countVisibleText(QStringLiteral("说明")) == 3
+            && !findText(QStringLiteral("构建类型"))
+            && !findText(QStringLiteral("UI-5 发行版")),
+        QStringLiteral("关于页保留 3 个只读“说明”徽标+自动检查更新真实开关，旧构建类型已删"),
         QStringLiteral("switches=%1 notes=%2")
             .arg(findSwitches().size()).arg(countVisibleText(QStringLiteral("说明"))));
     QQuickItem *swUpdate = findByName(QStringLiteral("switchAutoCheckUpdate"));
@@ -870,6 +892,8 @@ bool Settings2SelfTest::testAboutResetAndDiagnostics() {
     pump(360);
     rec(confirmed
             && m_bridge->darkMode() && settingsString(QStringLiteral("ui/theme")) == QLatin1String("dark")
+            && m_bridge->followSystemTheme()
+            && settingsBool(QStringLiteral("ui/followSystemTheme"), false)
             && settingsString(QStringLiteral("ui/glass")) == QLatin1String("auto")
             && m_bridge->glassMode() == QLatin1String("auto")
             && m_bridge->startupCollapsed() && settingsBool(QStringLiteral("ui/startCollapsed"), false)
@@ -987,17 +1011,19 @@ bool Settings2SelfTest::testFinalPersistAndExit() {
     QAction *actAuto = trayAction(QStringLiteral("开机自启"));
     rec(actAuto && actAuto->isChecked() && settingsBool(QStringLiteral("ui/autostart"), false),
         QStringLiteral("持久化组合：autostart 保持 true（重置未破坏）"));
-    // 确保开关在界面上仍为打开（重置后保持）
+    // 确保主题开关在界面上仍为打开（重置后保持）
     gotoPage(1);
-    QList<QQuickItem *> sw = findSwitches();
-    if (!sw.isEmpty() && sw[0]->property("checked").toBool()) {
-        scrollToItem(sw[0]);
-        sw = findSwitches();
-        if (!sw.isEmpty()) clickQuickItem(sw[0]);
+    QQuickItem *swThemePersist = findByName(QStringLiteral("switchTheme"));
+    if (swThemePersist && swThemePersist->property("checked").toBool()) {
+        scrollToItem(swThemePersist);
+        swThemePersist = findByName(QStringLiteral("switchTheme"));
+        if (swThemePersist) clickQuickItem(swThemePersist);
         pump(320);
     }
-    rec(m_bridge->darkMode() == false && settingsString(QStringLiteral("ui/theme")) == QLatin1String("light"),
-        QStringLiteral("持久化组合：theme=light"));
+    rec(m_bridge->darkMode() == false && settingsString(QStringLiteral("ui/theme")) == QLatin1String("light")
+            && !m_bridge->followSystemTheme()
+            && !settingsBool(QStringLiteral("ui/followSystemTheme"), true),
+        QStringLiteral("持久化组合：theme=light / followSystemTheme=false"));
     const bool off = clickChoiceOption(QStringLiteral("choiceGlassMode"), QStringLiteral("关闭"));
     pump(240);
     rec(off && settingsString(QStringLiteral("ui/glass")) == QLatin1String("off")
@@ -1062,8 +1088,8 @@ bool Settings2SelfTest::testFinalPersistAndExit() {
              .arg(settingsValue(QStringLiteral("ui/defaultTool")).toInt())
              .arg(m_overlay->color().name()).arg(m_overlay->penWidth(), 0, 'f', 1));
 
-    QAction *actQuit = trayAction(QStringLiteral("退出 WGR"));
-    rec(actQuit != nullptr, QStringLiteral("找到托盘“退出 WGR”"));
+    QAction *actQuit = trayAction(QStringLiteral("退出 LumaInk"));
+    rec(actQuit != nullptr, QStringLiteral("找到托盘“退出 LumaInk”"));
     if (!actQuit) return false;
     m_exitRequestedByTest = true;
     m_running = false;
@@ -1091,10 +1117,13 @@ bool Settings2SelfTest::testResumeLoadedState() {
             .arg(m_bridge->startupCollapsed()).arg(m_bridge->slideshowAuto()).arg(m_w->m_slideshowAuto));
     // 2) 主题浅色 + 玻璃关闭
     rec(m_bridge->darkMode() == false
-            && settingsString(QStringLiteral("ui/theme")) == QLatin1String("light"),
-        QStringLiteral("重启恢复：浅色主题（ui/theme=light）"),
-        QStringLiteral("dark=%1 settings=%2").arg(m_bridge->darkMode())
-            .arg(settingsString(QStringLiteral("ui/theme"))));
+            && settingsString(QStringLiteral("ui/theme")) == QLatin1String("light")
+            && !m_bridge->followSystemTheme()
+            && !settingsBool(QStringLiteral("ui/followSystemTheme"), true),
+        QStringLiteral("重启恢复：浅色主题（ui/theme=light，followSystemTheme=false）"),
+        QStringLiteral("dark=%1 settings=%2 follow=%3").arg(m_bridge->darkMode())
+            .arg(settingsString(QStringLiteral("ui/theme")))
+            .arg(m_bridge->followSystemTheme()));
     rec(m_bridge->glassMode() == QLatin1String("off") && m_qt->glassMode() == QLatin1String("off")
             && !m_bridge->liveBackdrop()
             && m_bridge->glassBackend().startsWith(QStringLiteral("pseudo"))
@@ -1163,13 +1192,16 @@ bool Settings2SelfTest::testResumeLoadedState() {
             .arg(genSw.size()).arg(genSw.isEmpty() ? -1 : genSw[0]->property("checked").toBool())
             .arg(findText(QStringLiteral("浅色主题")) ? 1 : 0));
     gotoPage(1);
-    QList<QQuickItem *> lookSw = findSwitches();
+    QQuickItem *lookFollow = findByName(QStringLiteral("switchFollowSystemTheme"));
+    QQuickItem *lookTheme = findByName(QStringLiteral("switchTheme"));
     QQuickItem *cGlass = findByName(QStringLiteral("choiceGlassMode"));
-    rec(lookSw.size() == 1 && !lookSw[0]->property("checked").toBool()
+    rec(lookFollow && !lookFollow->property("checked").toBool()
+            && lookTheme && !lookTheme->property("checked").toBool()
             && cGlass && cGlass->property("currentIndex").toInt() == 2,
-        QStringLiteral("重启恢复：外观页主题开关未勾选、玻璃模式显示关闭"),
-        QStringLiteral("themeChecked=%1 glassChoice=%2")
-            .arg(lookSw.isEmpty() ? -1 : lookSw[0]->property("checked").toBool())
+        QStringLiteral("重启恢复：跟随系统/深浅主题开关均未勾选、玻璃模式显示关闭"),
+        QStringLiteral("followChecked=%1 themeChecked=%2 glassChoice=%3")
+            .arg(lookFollow ? lookFollow->property("checked").toBool() : -1)
+            .arg(lookTheme ? lookTheme->property("checked").toBool() : -1)
             .arg(cGlass ? cGlass->property("currentIndex").toInt() : -1));
     QQuickItem *glassDesc = findItem([](QQuickItem *it) {
         return it->property("text").toString().contains(QStringLiteral("自包含半透明玻璃材质"));
@@ -1218,11 +1250,11 @@ bool Settings2SelfTest::testResumeInteractionsAndExit() {
             .arg(m_overlay->color().name()).arg(m_overlay->penWidth(), 0, 'f', 1));
     // 重启后主题切换仍工作：浅色 -> 深色（不落盘恢复默认在退出后校验）
     gotoPage(1);
-    QList<QQuickItem *> sw = findSwitches();
-    if (!sw.isEmpty()) {
-        scrollToItem(sw[0]);
-        sw = findSwitches();
-        if (!sw.isEmpty()) clickQuickItem(sw[0]);
+    QQuickItem *swResumeTheme = findByName(QStringLiteral("switchTheme"));
+    if (swResumeTheme) {
+        scrollToItem(swResumeTheme);
+        swResumeTheme = findByName(QStringLiteral("switchTheme"));
+        if (swResumeTheme) clickQuickItem(swResumeTheme);
         pump(320);
     }
     rec(m_bridge->darkMode() && settingsString(QStringLiteral("ui/theme")) == QLatin1String("dark"),
@@ -1241,8 +1273,8 @@ bool Settings2SelfTest::testResumeInteractionsAndExit() {
     m_resetPerformedInResume = true;
     m_expectedExit = true;
 
-    QAction *actQuit = trayAction(QStringLiteral("退出 WGR"));
-    rec(actQuit != nullptr, QStringLiteral("重启后找到托盘“退出 WGR”"));
+    QAction *actQuit = trayAction(QStringLiteral("退出 LumaInk"));
+    rec(actQuit != nullptr, QStringLiteral("重启后找到托盘“退出 LumaInk”"));
     if (!actQuit) return false;
     m_exitRequestedByTest = true;
     m_running = false;

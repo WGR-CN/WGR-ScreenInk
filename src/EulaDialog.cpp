@@ -1,4 +1,4 @@
-// WGR - Writing Glass Realtime | 开发者：WGR | GPL-3.0-or-later
+// LumaInk (原 WGR - Writing Glass Realtime) | 开发者：WGR | GPL-3.0-or-later
 #include "EulaDialog.h"
 
 #include <QAbstractAnimation>
@@ -28,11 +28,11 @@ void EulaDialog::showEvent(QShowEvent *e) {
 
 QString EulaDialog::eulaHtml() {
     return QStringLiteral(R"(<html><body style="font-family:'Microsoft YaHei'; font-size:14px; color:#222;">
-<h2 style="margin-bottom:4px;">WGR 使用须知</h2>
-<p style="color:#666; margin-top:0;">WGR（Writing Glass Realtime）屏幕批注软件 · 版本 1.0.0 · 开发者：<b>WGR</b></p>
+<h2 style="margin-bottom:4px;">LumaInk 使用须知</h2>
+<p style="color:#666; margin-top:0;">LumaInk（原名 WGR - Writing Glass Realtime）屏幕批注软件 · 版本 1.3 · 开发者：<b>WGR</b></p>
 
 <h3>一、软件性质</h3>
-<p>WGR 是由开发者 <b>WGR</b> 开发并依 <b>GPL-3.0-or-later</b> 许可证开源的免费软件。您可以自由地使用、复制、修改和再分发本软件，但再分发的衍生作品同样必须以 GPL-3.0 兼容的许可证开源，并保留开发者署名 WGR。完整条款见随附的 LICENSE 文件。</p>
+<p>LumaInk 是由开发者 <b>WGR</b> 开发并依 <b>GPL-3.0-or-later</b> 许可证开源的免费软件。您可以自由地使用、复制、修改和再分发本软件，但再分发的衍生作品同样必须以 GPL-3.0 兼容的许可证开源，并保留开发者署名 WGR。完整条款见随附的 LICENSE 文件。</p>
 
 <h3>二、免责声明</h3>
 <p>本软件按"现状"提供，不附带任何形式的明示或暗示担保。在法律允许的最大范围内，开发者不对因使用或无法使用本软件而导致的任何直接或间接损失（包括但不限于数据丢失、课堂或会议中断、设备故障、利润损失）承担责任。</p>
@@ -44,7 +44,7 @@ QString EulaDialog::eulaHtml() {
 <p>4. 本软件在 Windows 10 / 11 上开发与测试，其他系统或特殊显示环境（多屏混合缩放、远程桌面等）下的表现不作保证。</p>
 
 <h3>四、隐私说明</h3>
-<p>WGR <b>不收集、不上传任何个人数据</b>，不包含账号登录、遥测、统计上报或广告。您的画笔颜色、粗细等设置仅保存在本软件所在目录下的 settings.ini 文件中，可随时手动删除。</p>
+<p>LumaInk <b>不收集、不上传任何个人数据</b>，不包含账号登录、遥测、统计上报或广告。您的画笔颜色、粗细等设置仅保存在本软件所在目录下的 settings.ini 文件中，可随时手动删除。</p>
 
 <h3>五、第三方组件</h3>
 <p>本软件基于 Qt 6（LGPL v3）构建。Qt 的相关权利归其作者所有。</p>
@@ -57,7 +57,7 @@ QString EulaDialog::eulaHtml() {
 }
 
 EulaDialog::EulaDialog(QWidget *parent) : QDialog(parent) {
-    setWindowTitle("使用须知 - WGR");
+    setWindowTitle("使用须知 - LumaInk");
     setMinimumSize(700, 580);
     setWindowFlag(Qt::WindowContextHelpButtonHint, false);
 
@@ -65,14 +65,14 @@ EulaDialog::EulaDialog(QWidget *parent) : QDialog(parent) {
     lay->setContentsMargins(24, 20, 24, 18);
     lay->setSpacing(12);
 
-    auto *title = new QLabel("WGR · 使用须知");
+    auto *title = new QLabel("LumaInk · 使用须知");
     QFont f = title->font();
     f.setPointSize(16);
     f.setBold(true);
     title->setFont(f);
     lay->addWidget(title);
 
-    auto *sub = new QLabel("Writing Glass Realtime · 屏幕批注软件 · 开发者：WGR");
+    auto *sub = new QLabel("LumaInk 屏幕批注软件 · 开发者：WGR");
     sub->setStyleSheet("color:#666;");
     lay->addWidget(sub);
 

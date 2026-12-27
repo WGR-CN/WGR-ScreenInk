@@ -37,6 +37,7 @@ public:
     void showCollapsed();
     void setAutostart(bool on);         // 推送自启状态（modern 桥属性；classic 无操作）
     void setDarkTheme(bool dark);       // 推送深浅主题（modern 有效；classic 无操作）
+    void setFollowSystemTheme(bool enabled); // LumaInk v1.3：跟随系统主题状态桥镜像
     void setGlassMode(const QString &mode); // UI-4：modern 玻璃模式 auto/on/off（classic 无操作）
     void setStartupCollapsed(bool collapsed); // Settings-2：启动收起状态桥镜像
     void setSlideshowAuto(bool enabled);      // Settings-2：放映自动联动桥镜像
@@ -60,6 +61,8 @@ signals:
     void pageFlipRequested(int delta);
     void autostartToggleRequested();
     void themeChanged(bool dark);
+    void themeRequested(bool dark);
+    void followSystemThemeRequested(bool enabled);
     // Settings-2：设置中心请求转发（classic 无操作）
     void glassModeRequested(const QString &mode);
     void startupCollapsedRequested(bool collapsed);

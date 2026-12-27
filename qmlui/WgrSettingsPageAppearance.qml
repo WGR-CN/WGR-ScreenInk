@@ -1,6 +1,7 @@
 import QtQuick
 
-// Settings-2 外观：深浅主题真实开关 + 玻璃模式真实选择器 + 玻璃状态/设计规范只读说明。
+// LumaInk v1.3 外观：跟随系统主题（默认开启，实时跟随）+ 手动深浅主题 + 玻璃模式/状态。
+// 已移除旧版“设计规范（设计概览）”只读卡片，页面高度随内容自适应。
 Item {
     id: page
 
@@ -57,13 +58,28 @@ Item {
                 }
 
                 WgrSettingRow {
+                    objectName: "rowFollowSystem"
+                    title: "跟随系统"
+                    description: bridge.followSystemTheme
+                        ? "自动跟随 Windows 深浅色变化并实时切换"
+                        : "已关闭，可按下方开关手动选择主题"
+                    control: WgrSwitch {
+                        objectName: "switchFollowSystemTheme"
+                        checked: bridge.followSystemTheme
+                        onToggled: bridge.requestFollowSystemTheme(!bridge.followSystemTheme)
+                    }
+                }
+                WgrSettingRow {
                     objectName: "rowTheme"
+                    showDivider: true
                     title: "深浅主题"
-                    description: "手动切换深色或浅色界面并自动保存"
+                    description: bridge.followSystemTheme
+                        ? "当前由系统控制；手动切换会关闭“跟随系统”"
+                        : "手动切换深色或浅色界面并自动保存"
                     control: WgrSwitch {
                         objectName: "switchTheme"
                         checked: WgrTheme.dark
-                        onToggled: WgrTheme.toggleTheme()
+                        onToggled: bridge.requestTheme(!WgrTheme.dark)
                     }
                 }
                 WgrSettingRow {
@@ -79,12 +95,6 @@ Item {
                         onChosen: (index) => bridge.requestGlassMode(
                             index === 0 ? "auto" : (index === 1 ? "on" : "off"))
                     }
-                }
-                WgrSettingRow {
-                    showDivider: true
-                    title: "跟随系统"
-                    description: "当前版本未实现系统主题实时监听"
-                    badge: "未实现"
                 }
             }
         }
@@ -140,65 +150,6 @@ Item {
                     title: "材质调节"
                     description: "透明度与模糊参数当前固定"
                     badge: "固定"
-                }
-            }
-        }
-
-        Rectangle {
-            width: parent.width
-            height: c3.height + WgrTheme.xl
-            radius: WgrTheme.rPanel
-            color: WgrTheme.t.settingsCard
-            border.width: 1
-            border.color: WgrTheme.t.glassOutline
-
-            Rectangle {
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 1 }
-                height: 1
-                radius: 1
-                color: WgrTheme.t.glassRimTop
-                opacity: WgrTheme.dark ? 0.30 : 0.75
-            }
-
-            Column {
-                id: c3
-                x: WgrTheme.md
-                y: WgrTheme.md
-                width: parent.width - WgrTheme.md * 2
-                spacing: 2
-
-                Row {
-                    height: 22
-                    spacing: 6
-                    Rectangle {
-                        width: 3; height: 12; radius: 1.5
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: WgrTheme.t.accent
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "设计规范"
-                        font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
-                        color: WgrTheme.t.text
-                    }
-                }
-
-                WgrSettingRow {
-                    title: "品牌强调色"
-                    description: "浅色 #0E9C94，深色 #2DD4C8"
-                    badge: "说明"
-                }
-                WgrSettingRow {
-                    showDivider: true
-                    title: "图标描边"
-                    description: "统一 1.6 px 线性图标"
-                    badge: "说明"
-                }
-                WgrSettingRow {
-                    showDivider: true
-                    title: "圆角体系"
-                    description: "8 / 14 / 18 px 与 Pill 胶囊"
-                    badge: "说明"
                 }
             }
         }

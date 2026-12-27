@@ -1,5 +1,5 @@
-# 构建 WGRGuard.exe（纯 Win32，无 Qt 依赖）
-# 用法：在 PowerShell 中运行本脚本；默认输出到 ..\bin-m3\WGRGuard.exe
+# 构建 LumaInkGuard.exe（纯 Win32，无 Qt 依赖）
+# 用法：在 PowerShell 中运行本脚本；默认输出到 ..\bin-m3\LumaInkGuard.exe
 param(
     [string]$OutDir = ""
 )
@@ -14,8 +14,8 @@ if (-not (Test-Path -LiteralPath $gxx)) {
 }
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 $env:PATH = 'D:\WGR-ScreenInk\toolchain\Qt\Tools\mingw1310_64\bin;' + $env:PATH
-$src = Join-Path $PSScriptRoot 'WGRGuard.cpp'
-$out = Join-Path $OutDir 'WGRGuard.exe'
+$src = Join-Path $PSScriptRoot 'LumaInkGuard.cpp'
+$out = Join-Path $OutDir 'LumaInkGuard.exe'
 & $gxx -std=c++17 -O2 -s -municode -mwindows -static $src -o $out -lshell32 -luser32 -ladvapi32
 if ($LASTEXITCODE -ne 0) { throw "g++ failed: $LASTEXITCODE" }
 $f = Get-Item -LiteralPath $out

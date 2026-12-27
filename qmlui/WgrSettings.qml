@@ -1,6 +1,6 @@
 import QtQuick
 
-// WGR settings center (Settings-2 / UI-5 unified): glass nav rail + page header
+// LumaInk settings center（原 WGR；v1.3：精简版本条为 LumaInk v1.3）
 // + scrollable grouped cards + persistent footer. Layout contract: 640x420 panel
 // inside the 656x508 settings window (preserved for UI-3/UI-4 automation).
 WgrGlassPanel {
@@ -8,9 +8,7 @@ WgrGlassPanel {
 
     property int navIndex: 0
     // version stamp injected by the host scene (component stays bridge-free)
-    property string versionText: "v1.1"
-    property string buildLabel: "UI-5"
-    property string buildChip: "UI-5 发行版"
+    property string versionText: "v1.3"
     // UI-4：真实 GPU 液态玻璃是否已接管（由宿主场景注入；组件保持 bridge-free）
     property bool liveGlass: false
     readonly property string glassEffectDesc: root.liveGlass
@@ -25,7 +23,7 @@ WgrGlassPanel {
     readonly property var pageTitles: ["常规偏好", "视觉风格", "批注默认值", "输入与触控", "快捷键", "关于与维护"]
     readonly property var pageHints: [
         "启动、窗口与退出行为",
-        "主题、玻璃与设计规范",
+        "主题、跟随系统与玻璃效果",
         "默认工具、颜色、线宽与笔刷行为",
         "书写与防误触",
         "已实现的固定快捷键与可配置性审计",
@@ -78,7 +76,7 @@ WgrGlassPanel {
                 }
                 Text {
                     anchors.centerIn: parent
-                    text: "W"
+                    text: "L"
                     font { family: WgrTheme.fontFamily; pixelSize: 14; weight: Font.Bold }
                     color: WgrTheme.t.accentText
                 }
@@ -87,7 +85,7 @@ WgrGlassPanel {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 1
                 Text {
-                    text: "WGR"
+                    text: "LumaInk"
                     font { family: WgrTheme.fontFamily; pixelSize: 12; weight: Font.DemiBold }
                     color: WgrTheme.t.text
                 }
@@ -342,8 +340,9 @@ WgrGlassPanel {
             }
         }
 
-        // version stamp injected via versionText / buildLabel / buildChip
+        // version stamp：仅显示 LumaInk v1.3，无其他版本/构建标识
         Rectangle {
+            objectName: "versionBar"
             width: parent.width
             height: 36
             radius: WgrTheme.rControl
@@ -351,35 +350,13 @@ WgrGlassPanel {
             border.width: 1
             border.color: WgrTheme.t.groupBorder
 
-            Rectangle {
+            Text {
+                objectName: "versionLabel"
                 x: WgrTheme.md
                 anchors.verticalCenter: parent.verticalCenter
-                width: 6; height: 6; radius: 3
-                color: WgrTheme.t.accent
-            }
-            Text {
-                x: 26
-                anchors.verticalCenter: parent.verticalCenter
-                text: "WGR-ScreenInk " + root.versionText + "   ·   " + root.buildLabel
-                font { family: WgrTheme.fontFamily; pixelSize: 11 }
+                text: "LumaInk " + root.versionText
+                font { family: WgrTheme.fontFamily; pixelSize: 11; weight: Font.Medium }
                 color: WgrTheme.t.textDim
-            }
-            Rectangle {
-                anchors.right: parent.right
-                anchors.rightMargin: WgrTheme.md
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(58, chipText.implicitWidth + 16)
-                height: 20; radius: WgrTheme.rPill
-                color: WgrTheme.t.accentSoft
-                border.width: 1
-                border.color: WgrTheme.t.accentBorder
-                Text {
-                    id: chipText
-                    anchors.centerIn: parent
-                    text: root.buildChip
-                    font { family: WgrTheme.fontFamily; pixelSize: 10; weight: Font.DemiBold }
-                    color: WgrTheme.t.accentInk
-                }
             }
         }
     }

@@ -1,6 +1,6 @@
 import QtQuick
 
-// WGR 生产版 QML 工具栏根：容器窗口尺寸随状态变化（QmlToolbar 按 bridge 状态 resize）
+// LumaInk 生产版 QML 工具栏根（原 WGR）：容器窗口尺寸随状态变化（QmlToolbar 按 bridge 状态 resize）
 // - 普通态：底部 pill（高 56 + 阴影边距），弹层向上展开时窗口增高
 // - 收起态：窗口缩为底部细条（点击展开）
 // - 放映态：pill 贴容器窗口底缘，最右按钮替换为"退出放映"；翻页条由宿主绘制在屏幕左右两侧
@@ -90,7 +90,7 @@ Item {
         bridge.setGlassRegions(list)
     }
 
-    // ---- 主题双向同步：WgrTheme.dark 为 QML 视觉唯一来源，bridge.darkMode 为宿主持久化通道 ----
+    // ---- 主题同步：bridge.darkMode 是唯一来源；用户切换走 bridge.requestTheme() → 宿主落盘/回写 ----
     Component.onCompleted: {
         WgrTheme.dark = bridge.darkMode
         if (bridge.popupOpen !== "") root.shownPopup = bridge.popupOpen
@@ -100,12 +100,6 @@ Item {
         target: bridge
         function onDarkModeChanged() {
             if (WgrTheme.dark !== bridge.darkMode) WgrTheme.dark = bridge.darkMode
-        }
-    }
-    Connections {
-        target: WgrTheme
-        function onDarkChanged() {
-            if (bridge.darkMode !== WgrTheme.dark) bridge.darkMode = WgrTheme.dark
         }
     }
 
@@ -178,9 +172,9 @@ Item {
         liveBackdrop: bridge.liveBackdrop
         onItemClicked: (action) => {
             // “...”菜单在普通/放映模式保持相同项，且不提供退出程序/退出放映；
-            // 退出放映只保留底部专用按钮，退出 WGR 只保留托盘右键菜单。
+            // 退出放映只保留底部专用按钮，退出 LumaInk 只保留托盘右键菜单。
             if (action === "开机自启") bridge.autostartToggleRequested()
-            else if (action === "切换主题") WgrTheme.toggleTheme()
+            else if (action === "切换主题") bridge.requestTheme(!WgrTheme.dark)
             else if (action === "设置") bridge.openPopup("settings")
             else root.closeAll()
         }
@@ -203,8 +197,6 @@ Item {
         liveBackdrop: bridge.liveBackdrop
         liveGlass: bridge.liveBackdrop
         versionText: bridge.appVersion
-        buildLabel: "UI-5"
-        buildChip: "UI-5 发行版"
     }
 
     // ---- 工具栏 pill（底部居中） ----

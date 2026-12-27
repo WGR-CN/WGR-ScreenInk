@@ -336,7 +336,7 @@ QmlToolbar::QmlToolbar(QWidget *parent)
                         | Qt::NoDropShadowWindowHint) {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_NoSystemBackground);
-    setWindowTitle("WGR 工具栏");
+    setWindowTitle("LumaInk 工具栏");
 
     m_bridge = new WgrBridge(this);
     m_bridge->setSettingsPath(QDir(QCoreApplication::applicationDirPath())
@@ -366,6 +366,8 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::exitShowRequested, this, &QmlToolbar::exitSlideshowRequested);
     connect(m_bridge, &WgrBridge::pageFlipRequested, this, &QmlToolbar::pageFlipRequested);
     connect(m_bridge, &WgrBridge::autostartToggleRequested, this, &QmlToolbar::autostartToggleRequested);
+    connect(m_bridge, &WgrBridge::themeRequested, this, &QmlToolbar::themeRequested);
+    connect(m_bridge, &WgrBridge::followSystemThemeRequested, this, &QmlToolbar::followSystemThemeRequested);
     connect(m_bridge, &WgrBridge::darkModeChanged, this, &QmlToolbar::themeChanged);
     // Settings-2：设置中心请求信号转发（桥只发请求，具体落盘/应用由 MainWindow 负责）
     connect(m_bridge, &WgrBridge::glassModeRequested, this, &QmlToolbar::glassModeRequested);
@@ -659,6 +661,10 @@ void QmlToolbar::setDarkTheme(bool dark) {
     if (m_pagerLeft) m_pagerLeft->setDarkTheme(dark);
     if (m_pagerRight) m_pagerRight->setDarkTheme(dark);
     updateGlassTheme(dark);
+}
+
+void QmlToolbar::setFollowSystemTheme(bool enabled) {
+    if (m_bridge) m_bridge->setFollowSystemTheme(enabled);
 }
 
 void QmlToolbar::setStartupCollapsed(bool collapsed) {

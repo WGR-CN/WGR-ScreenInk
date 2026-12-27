@@ -543,8 +543,9 @@ bool Ui3SelfTest::testStartup() {
             .arg(QSystemTrayIcon::isSystemTrayAvailable() ? 1 : 0));
     QStringList texts = trayActionTexts();
     rec(texts.contains(QStringLiteral("设置")) && texts.contains(QStringLiteral("开机自启"))
-            && texts.contains(QStringLiteral("退出 WGR")),
-        QStringLiteral("托盘菜单包含设置/开机自启/退出"),
+            && texts.contains(QStringLiteral("重启 LumaInk"))
+            && texts.contains(QStringLiteral("退出 LumaInk")),
+        QStringLiteral("托盘菜单包含设置/开机自启/重启 LumaInk/退出 LumaInk"),
         texts.join(QStringLiteral(" | ")));
 
     capture(QStringLiteral("01_startup_collapsed.png"));
@@ -951,9 +952,9 @@ bool Ui3SelfTest::testMenuAndTheme() {
             && findText(QStringLiteral("切换主题"))
             && !findAllItems([](QQuickItem *it) {
                    const QString t = it->property("text").toString();
-                   return t == QStringLiteral("退出 WGR") || t == QStringLiteral("退出放映");
+                   return t == QStringLiteral("退出 LumaInk") || t == QStringLiteral("退出放映");
                }).size(),
-        QStringLiteral("“...”主菜单仅含开机自启/设置/切换主题，不含退出 WGR/退出放映"),
+        QStringLiteral("“...”主菜单仅含开机自启/设置/切换主题，不含退出 LumaInk/退出放映"),
         QStringLiteral("entryCount=%1")
             .arg(menuRoot ? menuRoot->property("entryCount").toInt() : -1));
     capture(QStringLiteral("13_menu_dark.png"));
@@ -997,10 +998,14 @@ bool Ui3SelfTest::testMenuAndTheme() {
     pump(260);
     const QColor lightTint = mainGlassTint();
     rec(!m_bridge->darkMode() && lightTint.red() > 200
-            && settingsString(QStringLiteral("ui/theme")) == QStringLiteral("light"),
-        QStringLiteral("主菜单切换主题 → 浅色即时生效且 settings ui/theme=light"),
-        QStringLiteral("darkMode=%1 tint.r=%2 settings=%3")
-            .arg(m_bridge->darkMode()).arg(lightTint.red()).arg(settingsString(QStringLiteral("ui/theme"))));
+            && settingsString(QStringLiteral("ui/theme")) == QStringLiteral("light")
+            && !m_bridge->followSystemTheme()
+            && !settingsBool(QStringLiteral("ui/followSystemTheme"), true),
+        QStringLiteral("主菜单切换主题 → 浅色生效/落盘 ui/theme=light，并关闭跟随系统"),
+        QStringLiteral("darkMode=%1 tint.r=%2 settings=%3 follow=%4")
+            .arg(m_bridge->darkMode()).arg(lightTint.red())
+            .arg(settingsString(QStringLiteral("ui/theme")))
+            .arg(m_bridge->followSystemTheme()));
     capture(QStringLiteral("14_menu_light.png"));
     clickQuickItem(findText(QStringLiteral("切换主题")));
     pump(260);
@@ -1054,43 +1059,55 @@ bool Ui3SelfTest::testSettingsCenter() {
         QStringLiteral("通用页 4 条非开关行标注“说明”（放映联动/退出方式/置顶/贴边）"),
         QStringLiteral("count=%1").arg(countVisibleText(QStringLiteral("说明"))));
 
-    // 外观页：主题外观（唯一真实开关）+ 设计规范（只读说明）
+    // 外观页：跟随系统 + 深浅主题 + 玻璃效果（设计规范模块已删除）
     clickQuickItem(findText(QStringLiteral("外观")));
     pump(220);
-    rec(findText(QStringLiteral("主题外观")) && findText(QStringLiteral("设计规范"))
-            && findText(QStringLiteral("玻璃效果")),
-        QStringLiteral("切换“外观”页 → 主题外观/设计规范卡片显示"));
-    sw = findSwitches();
-    rec(sw.size() == 1 && sw[0]->property("checked").toBool() == m_bridge->darkMode(),
-        QStringLiteral("外观页仅有 1 个真实开关（深浅主题）且状态与后端一致"),
-        QStringLiteral("switches=%1 checked=%2 darkMode=%3")
-            .arg(sw.size()).arg(sw.isEmpty() ? -1 : sw[0]->property("checked").toBool())
-            .arg(m_bridge->darkMode()));
-    rec(countVisibleText(QStringLiteral("说明")) == 4,
-        QStringLiteral("外观页 4 条非开关行均标注“说明”（玻璃效果/设计规范 3 条）"),
+    rec(findText(QStringLiteral("主题外观")) && findText(QStringLiteral("玻璃效果"))
+            && !findText(QStringLiteral("设计规范")) && !findText(QStringLiteral("设计概览")),
+        QStringLiteral("切换“外观”页 → 主题外观/玻璃效果显示，无设计规范/设计概览模块"));
+    auto findNamed = [this](const QString &name) {
+        return findItem([&](QQuickItem *it) { return it->objectName() == name; });
+    };
+    QQuickItem *swFollow = findNamed(QStringLiteral("switchFollowSystemTheme"));
+    QQuickItem *swTheme = findNamed(QStringLiteral("switchTheme"));
+    rec(swFollow && swTheme && findSwitches().size() == 2
+            && swFollow->property("checked").toBool() == m_bridge->followSystemTheme()
+            && !swFollow->property("checked").toBool()
+            && swTheme->property("checked").toBool() == m_bridge->darkMode(),
+        QStringLiteral("外观页 2 个真实开关：跟随系统与深浅主题状态均与后端一致"),
+        QStringLiteral("switches=%1 followChecked=%2 themeChecked=%3 follow=%4 darkMode=%5")
+            .arg(findSwitches().size())
+            .arg(swFollow ? swFollow->property("checked").toBool() : -1)
+            .arg(swTheme ? swTheme->property("checked").toBool() : -1)
+            .arg(m_bridge->followSystemTheme()).arg(m_bridge->darkMode()));
+    rec(countVisibleText(QStringLiteral("说明")) == 1,
+        QStringLiteral("外观页仅保留 1 条“说明”（玻璃效果），设计规范 3 条已删除"),
         QStringLiteral("count=%1").arg(countVisibleText(QStringLiteral("说明"))));
     rec(findText(QStringLiteral("自包含半透明玻璃材质，未启用系统实时背景模糊"), false) != nullptr,
         QStringLiteral("外观页如实描述玻璃材质（不宣称未启用的实时背景模糊）"));
-    rec(findText(QStringLiteral("品牌强调色")) && findText(QStringLiteral("图标描边"))
-            && findText(QStringLiteral("圆角体系")),
-        QStringLiteral("外观页设计规范行展示真实品牌色/图标描边/圆角常量"));
+    rec(!findText(QStringLiteral("品牌强调色")) && !findText(QStringLiteral("图标描边"))
+            && !findText(QStringLiteral("圆角体系")) && !findText(QStringLiteral("未实现")),
+        QStringLiteral("外观页设计规范行已删除，跟随系统不再标注未实现"));
     capture(QStringLiteral("16_settings_look_dark.png"));
 
-    // 在外观页操作真实主题开关：深 -> 浅 -> 深，并验证即时持久化
-    if (sw.size() == 1) {
-        clickQuickItem(sw[0]);
+    // 在外观页操作真实主题开关：深 -> 浅 -> 深，验证跟随系统已关闭且即时持久化
+    if (swTheme) {
+        clickQuickItem(swTheme);
         pump(260);
         const QColor tint = mainGlassTint();
-        const QList<QQuickItem *> swAfterTheme = findSwitches();
+        swTheme = findNamed(QStringLiteral("switchTheme"));
+        swFollow = findNamed(QStringLiteral("switchFollowSystemTheme"));
         rec(!m_bridge->darkMode() && tint.red() > 200
                 && settingsString(QStringLiteral("ui/theme")) == QStringLiteral("light")
-                && swAfterTheme.size() == 1 && !swAfterTheme[0]->property("checked").toBool(),
+                && !m_bridge->followSystemTheme()
+                && swTheme && !swTheme->property("checked").toBool()
+                && swFollow && !swFollow->property("checked").toBool(),
             QStringLiteral("设置中心切换深浅主题开关 → 浅色即时生效并保存 settings"),
             QStringLiteral("darkMode=%1 tint.r=%2 settings=%3")
                 .arg(m_bridge->darkMode()).arg(tint.red()).arg(settingsString(QStringLiteral("ui/theme"))));
         capture(QStringLiteral("19_settings_look_light.png"));
-        sw = findSwitches();
-        if (sw.size() == 1) clickQuickItem(sw[0]);
+        swTheme = findNamed(QStringLiteral("switchTheme"));
+        if (swTheme) clickQuickItem(swTheme);
         pump(240);
         rec(m_bridge->darkMode() && settingsString(QStringLiteral("ui/theme")) == QStringLiteral("dark"),
             QStringLiteral("设置中心再次切换主题开关 → 恢复深色并保存"));
@@ -1112,11 +1129,13 @@ bool Ui3SelfTest::testSettingsCenter() {
     clickQuickItem(findText(QStringLiteral("关于")));
     pump(200);
     rec(findText(QStringLiteral("版本信息")) && findText(QStringLiteral("开源许可"))
-            && findText(QStringLiteral("UI-5 发行版")),
-        QStringLiteral("切换“关于”页 → 版本信息/开源许可与 UI-5 发行版标识显示"));
+            && findText(QStringLiteral("LumaInk v1.3"))
+            && !findText(QStringLiteral("UI-5 发行版"))
+            && !findText(QStringLiteral("构建类型")),
+        QStringLiteral("切换“关于”页 → 版本信息仅显示 LumaInk v1.3，旧构建类型已删除"));
     rec(findSwitches().size() == 1 && findText(QStringLiteral("自动检查更新"))
-            && countVisibleText(QStringLiteral("说明")) == 4,
-        QStringLiteral("关于页新增“自动检查更新”真实开关并保留 4 个只读“说明”徽标"),
+            && countVisibleText(QStringLiteral("说明")) == 3,
+        QStringLiteral("关于页保留“自动检查更新”真实开关与 3 个只读“说明”徽标"),
         QStringLiteral("switches=%1 notes=%2")
             .arg(findSwitches().size()).arg(countVisibleText(QStringLiteral("说明"))));
     capture(QStringLiteral("18_settings_about.png"));
@@ -1155,11 +1174,12 @@ bool Ui3SelfTest::testTrayMenu() {
     QAction *actSettings = trayAction(QStringLiteral("设置"));
     QAction *actAuto = trayAction(QStringLiteral("开机自启"));
     QAction *actEula = trayAction(QStringLiteral("查看使用须知"));
-    QAction *actQuit = trayAction(QStringLiteral("退出 WGR"));
-    rec(actToggle && actBar && actSettings && actAuto && actEula && actQuit,
-        QStringLiteral("托盘菜单六项动作齐全"),
+    QAction *actRestart = trayAction(QStringLiteral("重启 LumaInk"));
+    QAction *actQuit = trayAction(QStringLiteral("退出 LumaInk"));
+    rec(actToggle && actBar && actSettings && actAuto && actEula && actRestart && actQuit,
+        QStringLiteral("托盘菜单七项动作齐全（含重启 LumaInk）"),
         trayActionTexts().join(QStringLiteral(" | ")));
-    if (!actToggle || !actBar || !actSettings || !actAuto || !actQuit) return false;
+    if (!actToggle || !actBar || !actSettings || !actAuto || !actRestart || !actQuit) return false;
 
     // 开始/停止批注真实切换工具与点击穿透
     rec(m_overlay->tool() == Tool::Pen, QStringLiteral("托盘切换测试前当前工具为 Pen"));
@@ -1311,7 +1331,7 @@ bool Ui3SelfTest::testSlideshow() {
             .arg(pagerL ? pagerL->property("pageText").toString() : QString())
             .arg(pagerR ? pagerR->property("pageText").toString() : QString())
             .arg(m_overlay->m_slideIndex));
-    // 放映模式下的“...”菜单必须与普通模式一致：仅 3 项，不重复提供退出放映/退出 WGR
+    // 放映模式下的“...”菜单必须与普通模式一致：仅 3 项，不重复提供退出放映/退出 LumaInk
     const bool slideMenuOpened =
         openPopupByTip(QStringLiteral("更多功能"), QStringLiteral("menu"));
     QQuickItem *slideMenuRoot = findItem([](QQuickItem *it) {
@@ -1325,11 +1345,11 @@ bool Ui3SelfTest::testSlideshow() {
     for (QQuickItem *it : visibleTexts) {
         const QString t = it->property("text").toString();
         if (t == QStringLiteral("退出放映")) ++exitSlideshowTextCount;
-        if (t == QStringLiteral("退出 WGR")) ++exitWgrTextCount;
+        if (t == QStringLiteral("退出 LumaInk")) ++exitWgrTextCount;
     }
     rec(slideMenuOpened && slideMenuRoot && slideMenuRoot->property("entryCount").toInt() == 3
             && exitSlideshowTextCount == 1 && exitWgrTextCount == 0,
-        QStringLiteral("放映模式“...”菜单与普通模式一致（3 项，无重复退出放映/退出 WGR）"),
+        QStringLiteral("放映模式“...”菜单与普通模式一致（3 项，无重复退出放映/退出 LumaInk）"),
         QStringLiteral("opened=%1 entryCount=%2 exitSlideshowTexts=%3 exitWgrTexts=%4")
             .arg(slideMenuOpened)
             .arg(slideMenuRoot ? slideMenuRoot->property("entryCount").toInt() : -1)
@@ -1510,10 +1530,11 @@ bool Ui3SelfTest::testStressAndGeometry() {
 }
 
 bool Ui3SelfTest::testMajorUpdateDialog() {
-    // UI-5 重大更新弹窗：首次显示；忽略本次不写配置；不再提示写入持久化键后跳过。
+    // LumaInk v1.3 重大更新弹窗：按版本记录不再提示；忽略本次不写配置；不再提示写入 v1.3 键后跳过。
     {
         QSettings st(settingsPath(), QSettings::IniFormat);
         st.remove(QStringLiteral("ui/majorUpdateDismissed"));
+        st.remove(QStringLiteral("ui/majorUpdateDismissedVersion"));
         st.sync();
     }
     if (m_w->m_majorUpdateDialog) {
@@ -1529,8 +1550,8 @@ bool Ui3SelfTest::testMajorUpdateDialog() {
             && dropped->objectName() == QStringLiteral("wgrMajorUpdate")
             && dropped->property("liquidGlass").toBool()
             && dropped->property("darkMode").toBool() == m_bridge->darkMode()
-            && dlg->width() == 560 && dlg->height() == 500,
-        QStringLiteral("首次打开显示 Liquid Glass“重大更新”弹窗（560x500，主题同步）"),
+            && dlg->width() == 560 && dlg->height() == 560,
+        QStringLiteral("首次打开显示 Liquid Glass“重大更新”弹窗（560x560，主题同步）"),
         QStringLiteral("visible=%1 root=%2 liquidGlass=%3 dark=%4 size=%5x%6")
             .arg(dlg && dlg->isVisible())
             .arg(dropped ? dropped->objectName() : QString())
@@ -1550,14 +1571,22 @@ bool Ui3SelfTest::testMajorUpdateDialog() {
         return nullptr;
     };
     QQuickItem *titleItem = findDlgChild(dropped, QStringLiteral("重大更新"), QString());
+    QQuickItem *subtitleItem = findDlgChild(dropped, QStringLiteral("LumaInk v1.3"), QString());
+    QQuickItem *brandCard = findDlgChild(dropped, QStringLiteral("品牌全新升级"), QString());
+    QQuickItem *themeCard = findDlgChild(dropped, QStringLiteral("深浅主题跟随系统"), QString());
+    QQuickItem *restartCard = findDlgChild(dropped, QStringLiteral("托盘新增“重启 LumaInk”"), QString());
+    QQuickItem *cleanCard = findDlgChild(dropped, QStringLiteral("设置中心外观精简"), QString());
     QQuickItem *ignoreBtn = findDlgChild(dropped, QString(), QStringLiteral("btnIgnoreOnce"));
     QQuickItem *neverBtn = findDlgChild(dropped, QString(), QStringLiteral("btnNeverRemind"));
     QQuickItem *ignoreLabel = ignoreBtn ? findDlgChild(ignoreBtn, QStringLiteral("忽略本次"), QString()) : nullptr;
     QQuickItem *neverLabel = neverBtn ? findDlgChild(neverBtn, QStringLiteral("不再提示"), QString()) : nullptr;
-    rec(titleItem && ignoreLabel && neverLabel,
-        QStringLiteral("弹窗包含标题“重大更新”及底部“忽略本次”“不再提示”两个选项"),
-        QStringLiteral("title=%1 ignore=%2 never=%3")
-            .arg(titleItem != nullptr).arg(ignoreLabel != nullptr).arg(neverLabel != nullptr));
+    rec(titleItem && subtitleItem && brandCard && themeCard && restartCard && cleanCard
+            && ignoreLabel && neverLabel,
+        QStringLiteral("弹窗包含标题“重大更新”、LumaInk v1.3、4 项更新卡片及两个底部选项"),
+        QStringLiteral("title=%1 subtitle=%2 cards=%3/4 ignore=%4 never=%5")
+            .arg(titleItem != nullptr).arg(subtitleItem != nullptr)
+            .arg((brandCard ? 1 : 0) + (themeCard ? 1 : 0) + (restartCard ? 1 : 0) + (cleanCard ? 1 : 0))
+            .arg(ignoreLabel != nullptr).arg(neverLabel != nullptr));
     if (dlg && view && dropped) {
         QPixmap shot = dlg->grab();
         shot.save(QDir(m_out).filePath(QStringLiteral("25_major_update.png")));
@@ -1581,12 +1610,33 @@ bool Ui3SelfTest::testMajorUpdateDialog() {
     const bool ignoreClicked = clickDlgItem(ignoreBtn);
     const bool ignoreDismissed = m_w->m_majorUpdateDialog == nullptr;
     const bool noConfigAfterIgnore =
-        !QSettings(settingsPath(), QSettings::IniFormat)
-             .value(QStringLiteral("ui/majorUpdateDismissed"), false).toBool();
+        QSettings(settingsPath(), QSettings::IniFormat)
+            .value(QStringLiteral("ui/majorUpdateDismissedVersion")).toString()
+            != QLatin1String("1.3");
     rec(ignoreClicked && ignoreDismissed && noConfigAfterIgnore,
-        QStringLiteral("点击“忽略本次”→ 关闭弹窗且不写配置（下次启动仍弹出）"),
+        QStringLiteral("点击“忽略本次”→ 关闭弹窗且不写 1.3 持久化键（下次启动仍弹出）"),
         QStringLiteral("clicked=%1 dismissed=%2 savedKey=%3")
             .arg(ignoreClicked).arg(ignoreDismissed).arg(!noConfigAfterIgnore));
+
+    // 旧版本“不再提示”bool 不应屏蔽 v1.3 重大更新弹窗
+    {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue(QStringLiteral("ui/majorUpdateDismissed"), true);
+        st.sync();
+    }
+    m_w->showMajorUpdateIfNeeded();
+    pump(260);
+    rec(m_w->m_majorUpdateDialog != nullptr,
+        QStringLiteral("旧版 ui/majorUpdateDismissed=true 不屏蔽 LumaInk v1.3 重大更新弹窗"));
+    if (m_w->m_majorUpdateDialog) {
+        delete m_w->m_majorUpdateDialog;
+        m_w->m_majorUpdateDialog = nullptr;
+    }
+    {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.remove(QStringLiteral("ui/majorUpdateDismissed"));
+        st.sync();
+    }
 
     // 再次调用模拟下次启动：仍会显示
     m_w->showMajorUpdateIfNeeded();
@@ -1601,21 +1651,23 @@ bool Ui3SelfTest::testMajorUpdateDialog() {
     view = view2;
     const bool neverClicked = clickDlgItem(never2);
     const bool savedAfterNever = QSettings(settingsPath(), QSettings::IniFormat)
-                                     .value(QStringLiteral("ui/majorUpdateDismissed"), false).toBool();
+                                     .value(QStringLiteral("ui/majorUpdateDismissedVersion")).toString()
+                                     == QLatin1String("1.3");
     rec(neverClicked && m_w->m_majorUpdateDialog == nullptr && savedAfterNever,
-        QStringLiteral("点击“不再提示”→ 写入 ui/majorUpdateDismissed=true 并关闭"),
+        QStringLiteral("点击“不再提示”→ 写入 ui/majorUpdateDismissedVersion=1.3 并关闭"),
         QStringLiteral("clicked=%1 dismissed=%2 saved=%3")
             .arg(neverClicked).arg(m_w->m_majorUpdateDialog == nullptr).arg(savedAfterNever));
 
     m_w->showMajorUpdateIfNeeded();
     pump(220);
     rec(m_w->m_majorUpdateDialog == nullptr,
-        QStringLiteral("已选择“不再提示”后，后续启动不再显示重大更新弹窗"));
+        QStringLiteral("已选择“不再提示”后，v1.3 后续启动不再显示重大更新弹窗"));
 
     // 清理测试隔离配置，避免影响其他用例
     {
         QSettings st(settingsPath(), QSettings::IniFormat);
         st.remove(QStringLiteral("ui/majorUpdateDismissed"));
+        st.remove(QStringLiteral("ui/majorUpdateDismissedVersion"));
         st.sync();
     }
     return true;
@@ -1646,8 +1698,8 @@ bool Ui3SelfTest::testExitViaMenu() {
 
     closePopup();
     pump(120);
-    QAction *actQuit = trayAction(QStringLiteral("退出 WGR"));
-    rec(actQuit != nullptr, QStringLiteral("找到托盘菜单“退出 WGR”（主菜单不再提供退出）"));
+    QAction *actQuit = trayAction(QStringLiteral("退出 LumaInk"));
+    rec(actQuit != nullptr, QStringLiteral("找到托盘菜单“退出 LumaInk”（主菜单不再提供退出）"));
     if (!actQuit) return false;
     m_exitRequestedByTest = true;
     m_running = false;
@@ -1734,8 +1786,8 @@ bool Ui3SelfTest::testResumeChecks() {
     capture(QStringLiteral("resume_01_loaded_state.png"));
     closePopup();
 
-    QAction *actQuit = trayAction(QStringLiteral("退出 WGR"));
-    rec(actQuit != nullptr, QStringLiteral("找到托盘退出 WGR 动作"));
+    QAction *actQuit = trayAction(QStringLiteral("退出 LumaInk"));
+    rec(actQuit != nullptr, QStringLiteral("找到托盘退出 LumaInk 动作"));
     if (!actQuit) return false;
     m_exitRequestedByTest = true;
     m_running = false;

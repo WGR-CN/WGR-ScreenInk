@@ -1,4 +1,4 @@
-// WGR - Writing Glass Realtime | 开发者：WGR | GPL-3.0-or-later
+// LumaInk (原 WGR - Writing Glass Realtime) | 开发者：WGR | GPL-3.0-or-later
 #include "MainWindow.h"
 
 #include "EulaDialog.h"
@@ -15,6 +15,8 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QGuiApplication>
+#include <QStyleHints>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
@@ -229,12 +231,18 @@ private:
 
 MainWindow::MainWindow(QObject *parent) : QObject(parent) {
 #ifdef Q_OS_WIN
-    // 守护握手事件：仅托盘右键“退出 WGR”会 SetEvent；守护据此区分正常退出与非正常关闭。
+    // 守护握手事件：仅托盘右键“退出 LumaInk”会 SetEvent；守护据此区分正常退出与非正常关闭。
     // 事件名带 PID，避免用户退出后立刻重启时的旧事件干扰。
+    const DWORD selfPid = GetCurrentProcessId();
     const QString evName =
-        QStringLiteral("Local\\WGR.GracefulExit.%1").arg(GetCurrentProcessId());
+        QStringLiteral("Local\\LumaInk.GracefulExit.%1").arg(selfPid);
     m_gracefulExitEvent =
         CreateEventW(nullptr, TRUE, FALSE, reinterpret_cast<LPCWSTR>(evName.utf16()));
+    // 托盘“重启 LumaInk”：向守护发出受控重启信号，守护保持存活并拉起新实例。
+    const QString restartName =
+        QStringLiteral("Local\\LumaInk.Restart.%1").arg(selfPid);
+    m_restartEvent =
+        CreateEventW(nullptr, TRUE, FALSE, reinterpret_cast<LPCWSTR>(restartName.utf16()));
 #endif
 }
 
@@ -243,6 +251,10 @@ MainWindow::~MainWindow() {
     if (m_gracefulExitEvent) {
         CloseHandle(m_gracefulExitEvent);
         m_gracefulExitEvent = nullptr;
+    }
+    if (m_restartEvent) {
+        CloseHandle(m_restartEvent);
+        m_restartEvent = nullptr;
     }
 #endif
     // 先停页码轮询线程再析构子对象，避免线程仍在引用 GUI 对象
@@ -293,7 +305,7 @@ bool MainWindow::isSelfTestRun() const {
 
 #ifdef Q_OS_WIN
 bool MainWindow::guardMutexExists() const {
-    HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\WGRGuard_SingleInstance_v1");
+    HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\LumaInkGuard_SingleInstance_v1");
     if (!h) return false;
     CloseHandle(h);
     return true;
@@ -313,16 +325,16 @@ void MainWindow::trySpawnGuard() {
     if (qEnvironmentVariableIsSet("WGR_DISABLE_GUARD")) return;
     if (guardMutexExists()) return; // 已有守护在监控本进程（例如守护拉起的重启）
     const QString appDir = QCoreApplication::applicationDirPath();
-    const QString guardPath = QDir(appDir).filePath(QStringLiteral("WGRGuard.exe"));
+    const QString guardPath = QDir(appDir).filePath(QStringLiteral("LumaInkGuard.exe"));
     if (!QFile::exists(guardPath)) {
-        debugLogMain(QStringLiteral("guard: WGRGuard.exe not found, guard skipped"));
+        debugLogMain(QStringLiteral("guard: LumaInkGuard.exe not found, guard skipped"));
         return;
     }
     const qint64 pid = GetCurrentProcessId();
     QStringList args;
     args << QStringLiteral("--pid") << QString::number(pid)
          << QStringLiteral("--path") << QCoreApplication::applicationFilePath()
-         << QStringLiteral("--log") << QDir(appDir).filePath(QStringLiteral("wgr-guard.log"));
+         << QStringLiteral("--log") << QDir(appDir).filePath(QStringLiteral("lumaink-guard.log"));
     qint64 guardPid = 0;
     const bool ok = QProcess::startDetached(guardPath, args, appDir, &guardPid);
     debugLogMain(QStringLiteral("guard: spawn ok=%1 guardPid=%2 wgrPid=%3")
@@ -361,7 +373,7 @@ void MainWindow::checkForUpdates(bool manual) {
     QNetworkRequest req(QUrl(QStringLiteral(
         "https://api.github.com/repos/WGR-CN/WGR-ScreenInk/releases/latest")));
     req.setRawHeader("Accept", "application/vnd.github+json");
-    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("WGR-ScreenInk-Updater"));
+    req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("LumaInk-Updater"));
     req.setTransferTimeout(8000);
     QNetworkReply *reply = m_updateNet->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
@@ -397,11 +409,81 @@ void MainWindow::onUpdateReply(QNetworkReply *reply) {
         return;
     }
     const QVersionNumber remote = parseVersionTag(tag);
-    const QVersionNumber current = parseVersionTag(QStringLiteral("v1.2-m3"));
+    const QVersionNumber current = parseVersionTag(QStringLiteral("v1.3"));
     if (!remote.isNull() && remote > current)
         m_toolbar->setUpdaterStatus(QStringLiteral("发现新版本 ") + tag);
     else
         m_toolbar->setUpdaterStatus(QStringLiteral("已是最新版本"));
+}
+
+bool MainWindow::systemThemeIsDark() const {
+    // 隔离测试钩子（仅当 exe 目录存在 WGR_DEBUG 标记时生效）：
+    // 通过 runtime/WGR_TEST_SYSTEM_THEME 文件注入系统主题（dark/light），
+    // 避免在隐藏桌面测试中修改 HKCU 影响主桌面或生产环境。
+    if (QFile::exists(QDir(QCoreApplication::applicationDirPath()).filePath("WGR_DEBUG"))) {
+        QFile tf(QDir(QCoreApplication::applicationDirPath()).filePath("WGR_TEST_SYSTEM_THEME"));
+        if (tf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QString v = QString::fromLatin1(tf.readAll()).trimmed().toLower();
+            if (v == QLatin1String("dark") || v == QLatin1String("true") || v == QLatin1String("0"))
+                return true;
+            if (v == QLatin1String("light") || v == QLatin1String("false") || v == QLatin1String("1"))
+                return false;
+        }
+    }
+#ifdef Q_OS_WIN
+    QSettings ps(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+                 QSettings::NativeFormat);
+    return ps.value(QStringLiteral("AppsUseLightTheme"), 1).toInt() == 0;
+#else
+    return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+#endif
+}
+
+void MainWindow::applyTheme(bool dark, bool persist) {
+    m_darkTheme = dark;
+    if (persist) {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue(QStringLiteral("ui/theme"), dark ? QStringLiteral("dark") : QStringLiteral("light"));
+    }
+    if (m_toolbar) m_toolbar->setDarkTheme(dark);
+#ifdef WGR_QML_UI
+    if (m_majorUpdateDialog) m_majorUpdateDialog->setDarkTheme(dark);
+#endif
+}
+
+void MainWindow::setFollowSystemTheme(bool enabled) {
+    m_followSystemTheme = enabled;
+    {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue(QStringLiteral("ui/followSystemTheme"), enabled);
+    }
+    if (m_toolbar) m_toolbar->setFollowSystemTheme(enabled);
+    if (enabled) {
+        const bool dark = systemThemeIsDark();
+        m_lastObservedSystemDark = dark;
+        m_systemThemeSeen = true;
+        applyTheme(dark, true);
+        debugLogMain(QStringLiteral("theme: follow system enabled -> %1")
+                         .arg(dark ? QStringLiteral("dark") : QStringLiteral("light")));
+        if (m_systemThemeTimer) m_systemThemeTimer->start();
+    } else {
+        if (m_systemThemeTimer) m_systemThemeTimer->stop();
+        debugLogMain(QStringLiteral("theme: follow system disabled (manual)"));
+    }
+}
+
+void MainWindow::refreshSystemTheme() {
+    if (!m_followSystemTheme) return;
+    const bool dark = systemThemeIsDark();
+    if (!m_systemThemeSeen || dark != m_lastObservedSystemDark) {
+        m_systemThemeSeen = true;
+        m_lastObservedSystemDark = dark;
+        if (dark != m_darkTheme) {
+            debugLogMain(QStringLiteral("theme: system changed -> %1")
+                             .arg(dark ? QStringLiteral("dark") : QStringLiteral("light")));
+            applyTheme(dark, true);
+        }
+    }
 }
 
 bool MainWindow::start() {
@@ -426,12 +508,25 @@ bool MainWindow::start() {
     QSettings s(settingsPath(), QSettings::IniFormat);
     const QColor color = QColor(s.value("pen/color", "#FF3B30").toString());
     const qreal width = s.value("pen/width", 4.0).toDouble();
-    const bool darkTheme = s.value("ui/theme", "dark").toString() != "light";
+    // LumaInk v1.3：深浅主题跟随系统默认开启；关闭后才使用持久化的手动 ui/theme。
+    m_followSystemTheme = s.value(QStringLiteral("ui/followSystemTheme"), true).toBool();
+    const bool darkTheme = m_followSystemTheme
+                               ? systemThemeIsDark()
+                               : (s.value(QStringLiteral("ui/theme"), QStringLiteral("dark")).toString()
+                                  != QLatin1String("light"));
+    m_darkTheme = darkTheme;
+    m_lastObservedSystemDark = darkTheme;
+    m_systemThemeSeen = true;
     m_overlay->setColor(color);
     m_overlay->setPenWidth(width);
     m_toolbar->setColor(color);
     m_toolbar->setWidth(width);
+    m_toolbar->setFollowSystemTheme(m_followSystemTheme);
     m_toolbar->setDarkTheme(darkTheme);
+    if (m_followSystemTheme) {
+        QSettings st(settingsPath(), QSettings::IniFormat);
+        st.setValue(QStringLiteral("ui/theme"), darkTheme ? QStringLiteral("dark") : QStringLiteral("light"));
+    }
     // UI-4：modern 实时 GPU 液态玻璃（settings.ini ui/glass=auto|on|off，默认 auto；
     // 环境变量 WGR_GLASS 可在隔离测试中覆盖；GPU 不可用时 QmlToolbar 自动回退伪玻璃）
     m_toolbar->setGlassMode(s.value("ui/glass", "auto").toString());
@@ -484,9 +579,24 @@ bool MainWindow::start() {
     });
     connect(m_toolbar, &ToolbarShell::quitRequested, this, &MainWindow::onQuit);
     connect(m_toolbar, &ToolbarShell::exitSlideshowRequested, this, &MainWindow::exitSlideshow);
-    connect(m_toolbar, &ToolbarShell::themeChanged, this, [this](bool dark) {
-        QSettings st(settingsPath(), QSettings::IniFormat);
-        st.setValue("ui/theme", dark ? "dark" : "light");
+    // LumaInk v1.3：主题请求统一由宿主校验、落盘并回写桥。
+    // 手动切换深浅主题会自动关闭“跟随系统”；开启跟随后立即读取系统主题并实时监听。
+    connect(m_toolbar, &ToolbarShell::themeRequested, this, [this](bool dark) {
+        if (m_followSystemTheme) {
+            m_followSystemTheme = false;
+            {
+                QSettings st(settingsPath(), QSettings::IniFormat);
+                st.setValue(QStringLiteral("ui/followSystemTheme"), false);
+            }
+            if (m_toolbar) m_toolbar->setFollowSystemTheme(false);
+            if (m_systemThemeTimer) m_systemThemeTimer->stop();
+        }
+        applyTheme(dark, true);
+        debugLogMain(QStringLiteral("theme: manual request -> %1 (follow off)")
+                         .arg(dark ? QStringLiteral("dark") : QStringLiteral("light")));
+    });
+    connect(m_toolbar, &ToolbarShell::followSystemThemeRequested, this, [this](bool enabled) {
+        setFollowSystemTheme(enabled);
     });
     // ---- Settings-2：设置中心请求：校验 → 写 settings.ini → 应用 → 回写桥 ----
     connect(m_toolbar, &ToolbarShell::glassModeRequested, this, [this](const QString &mode) {
@@ -574,7 +684,7 @@ bool MainWindow::start() {
 
     // 5) 托盘图标
     m_tray = new QSystemTrayIcon(QApplication::windowIcon(), this);
-    m_tray->setToolTip("WGR 批注 - Ctrl+Alt+D 切换批注");
+    m_tray->setToolTip("LumaInk 批注 - Ctrl+Alt+D 切换批注");
     m_trayMenu = new QMenu;
     QAction *actToggle = m_trayMenu->addAction("开始 / 停止批注  (Ctrl+Alt+D)");
     connect(actToggle, &QAction::triggered, this, &MainWindow::onToggleAnnotation);
@@ -618,10 +728,13 @@ bool MainWindow::start() {
     QAction *actEula = m_trayMenu->addAction("查看使用须知");
     connect(actEula, &QAction::triggered, this, [] {
         EulaDialog dlg;
-        dlg.setWindowTitle("使用须知（关于）- WGR");
+        dlg.setWindowTitle("使用须知（关于）- LumaInk");
         dlg.exec();
     });
-    QAction *actQuit = m_trayMenu->addAction("退出 WGR");
+    QAction *actRestart = m_trayMenu->addAction("重启 LumaInk");
+    m_trayRestartAction = actRestart;
+    connect(actRestart, &QAction::triggered, this, &MainWindow::onTrayRestart);
+    QAction *actQuit = m_trayMenu->addAction("退出 LumaInk");
     m_trayQuitAction = actQuit;
     connect(actQuit, &QAction::triggered, this, &MainWindow::onTrayQuit);
     m_tray->setContextMenu(m_trayMenu);
@@ -635,6 +748,16 @@ bool MainWindow::start() {
     connect(m_officeTimer, &QTimer::timeout, this, &MainWindow::checkSlideshow);
     m_officeTimer->start(500);
     checkSlideshow();
+
+    // 跟随系统主题：轻量轮询 Windows AppsUseLightTheme；隔离测试模式下 150ms 以便快速验证。
+    m_systemThemeTimer = new QTimer(this);
+    const bool debugThemeHook = QFile::exists(QDir(QCoreApplication::applicationDirPath())
+                                                  .filePath(QStringLiteral("WGR_DEBUG")));
+    m_systemThemeTimer->setInterval(debugThemeHook ? 150 : 800);
+    connect(m_systemThemeTimer, &QTimer::timeout, this, &MainWindow::refreshSystemTheme);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
+            [this](Qt::ColorScheme) { if (m_followSystemTheme) refreshSystemTheme(); });
+    if (m_followSystemTheme) m_systemThemeTimer->start();
 
     // 放映页码后台轮询线程：每 500ms 从 PowerPoint COM 取页码，翻页条显示 当前页/总页数
     // COM 调用在独立线程执行，PowerPoint 忙碌时也不会卡死批注层/工具栏
@@ -667,8 +790,8 @@ bool MainWindow::start() {
     startGuard();
 
 #ifdef Q_OS_WIN
-    // 集成测试钩子（仅 exe 目录存在 WGR_DEBUG 时生效）：定时触发真实的托盘退出 QAction，
-    // 用于验证“托盘退出 -> 守护正常退出且不重启”路径。
+    // 集成测试钩子（仅 exe 目录存在 WGR_DEBUG 时生效）：定时触发真实的托盘退出/重启 QAction，
+    // 用于验证守护正常退出与受控重启路径。
     if (QFile::exists(QDir(QCoreApplication::applicationDirPath()).filePath("WGR_DEBUG"))) {
         bool ok = false;
         const int trayExitMs = qEnvironmentVariableIntValue("WGR_TEST_TRAY_EXIT_MS", &ok);
@@ -676,6 +799,14 @@ bool MainWindow::start() {
             debugLogMain(QStringLiteral("test hook: tray exit in %1 ms").arg(trayExitMs));
             QTimer::singleShot(trayExitMs, this, [this] {
                 if (m_trayQuitAction) m_trayQuitAction->trigger();
+            });
+        }
+        bool restartOk = false;
+        const int trayRestartMs = qEnvironmentVariableIntValue("WGR_TEST_TRAY_RESTART_MS", &restartOk);
+        if (restartOk && trayRestartMs > 0 && m_trayRestartAction) {
+            debugLogMain(QStringLiteral("test hook: tray restart in %1 ms").arg(trayRestartMs));
+            QTimer::singleShot(trayRestartMs, this, [this] {
+                if (m_trayRestartAction) m_trayRestartAction->trigger();
             });
         }
     }
@@ -689,7 +820,9 @@ void MainWindow::showMajorUpdateIfNeeded() {
     if (QCoreApplication::arguments().contains(QStringLiteral("--guard-restart")))
         return;
     QSettings s(settingsPath(), QSettings::IniFormat);
-    if (s.value(QStringLiteral("ui/majorUpdateDismissed"), false).toBool())
+    // v1.3：按版本记录“不再提示”，即使旧版本曾勾过不再提示，本次重大更新仍显示一次。
+    if (s.value(QStringLiteral("ui/majorUpdateDismissedVersion")).toString()
+        == QLatin1String("1.3"))
         return;
     if (m_majorUpdateDialog) {
         m_majorUpdateDialog->show();
@@ -697,8 +830,7 @@ void MainWindow::showMajorUpdateIfNeeded() {
         m_majorUpdateDialog->activateWindow();
         return;
     }
-    const bool dark = s.value(QStringLiteral("ui/theme"), QStringLiteral("dark")).toString()
-                      != QLatin1String("light");
+    const bool dark = m_darkTheme;
     m_majorUpdateDialog = new MajorUpdateDialog(dark);
     connect(m_majorUpdateDialog, &MajorUpdateDialog::ignoreRequested, this, [this] {
         // 忽略本次：不写任何配置，下次启动仍会弹出
@@ -711,7 +843,7 @@ void MainWindow::showMajorUpdateIfNeeded() {
     connect(m_majorUpdateDialog, &MajorUpdateDialog::neverRemindRequested, this, [this] {
         // 不再提示：持久化到 settings.ini，后续启动跳过弹窗
         QSettings st(settingsPath(), QSettings::IniFormat);
-        st.setValue(QStringLiteral("ui/majorUpdateDismissed"), true);
+        st.setValue(QStringLiteral("ui/majorUpdateDismissedVersion"), QStringLiteral("1.3"));
         st.sync();
         if (m_majorUpdateDialog) {
             m_majorUpdateDialog->hide();
@@ -728,11 +860,13 @@ void MainWindow::showMajorUpdateIfNeeded() {
 void MainWindow::applyDefaultSettings() {
     const QColor defColor(QStringLiteral("#FF3B30"));
     const qreal defWidth = 4.0;
+    const bool sysDark = systemThemeIsDark();
     {
         QSettings s(settingsPath(), QSettings::IniFormat);
         s.setValue("pen/color", defColor.name());
         s.setValue("pen/width", defWidth);
-        s.setValue("ui/theme", QStringLiteral("dark"));
+        s.setValue("ui/followSystemTheme", true);
+        s.setValue("ui/theme", sysDark ? QStringLiteral("dark") : QStringLiteral("light"));
         s.setValue("ui/glass", QStringLiteral("auto"));
         s.setValue("ui/startCollapsed", true);
         s.setValue("ui/slideshowAuto", true);
@@ -740,6 +874,9 @@ void MainWindow::applyDefaultSettings() {
         s.setValue("ui/lastTool", static_cast<int>(Tool::Pen));
         s.setValue("ui/autoCheckUpdate", true);
     }
+    m_followSystemTheme = true;
+    m_lastObservedSystemDark = sysDark;
+    m_systemThemeSeen = true;
     m_lastDrawTool = Tool::Pen;
     m_autoCheckUpdate = true;
     m_slideshowAuto = true;
@@ -756,7 +893,8 @@ void MainWindow::applyDefaultSettings() {
         m_toolbar->setDefaultTool(static_cast<int>(Tool::Pen));
         m_toolbar->setStartupCollapsed(true);
         m_toolbar->setSlideshowAuto(true);
-        m_toolbar->setDarkTheme(true);
+        m_toolbar->setFollowSystemTheme(true);
+        m_toolbar->setDarkTheme(sysDark);
         m_toolbar->setGlassMode(QStringLiteral("auto"));
         m_toolbar->setAutoCheckUpdate(true);
         if (isSelfTestRun()) {
@@ -768,6 +906,11 @@ void MainWindow::applyDefaultSettings() {
             });
         }
     }
+    m_darkTheme = sysDark;
+#ifdef WGR_QML_UI
+    if (m_majorUpdateDialog) m_majorUpdateDialog->setDarkTheme(sysDark);
+#endif
+    if (m_followSystemTheme && m_systemThemeTimer) m_systemThemeTimer->start();
 }
 
 void MainWindow::setAutostart(bool on) {
@@ -779,11 +922,14 @@ void MainWindow::setAutostart(bool on) {
         // 开机自启：写入 HKCU Run 键（仅一个字符串值，不占磁盘空间）
         QSettings run("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
                       QSettings::NativeFormat);
-        if (on)
-            run.setValue("WGR", QString("\"%1\"").arg(
+        if (on) {
+            run.setValue("LumaInk", QString("\"%1\"").arg(
                              QDir::toNativeSeparators(QCoreApplication::applicationFilePath())));
-        else
+            run.remove("WGR"); // 旧品牌自启项迁移清理
+        } else {
+            run.remove("LumaInk");
             run.remove("WGR");
+        }
 #endif
     }
     s.setValue("ui/autostart", on);
@@ -998,8 +1144,31 @@ void MainWindow::onStateChanged() {
 
 void MainWindow::onTrayQuit() {
 #ifdef Q_OS_WIN
-    // 只有托盘右键菜单“退出 WGR”会走这里：先通知守护正常退出，再执行原有退出保存
+    // 只有托盘右键菜单“退出 LumaInk”会走这里：先通知守护正常退出，再执行原有退出保存
     signalGracefulExit();
+#endif
+    onQuit();
+}
+
+void MainWindow::onTrayRestart() {
+    debugLogMain(QStringLiteral("tray restart requested"));
+#ifdef Q_OS_WIN
+    // 首选：守护存活时发送受控重启事件，守护保持同一进程并拉起新 LumaInk 实例。
+    if (m_restartEvent && guardMutexExists()) {
+        SetEvent(m_restartEvent);
+        debugLogMain(QStringLiteral("guard: tray restart -> restart signal"));
+        onQuit();
+        return;
+    }
+    // 兜底：未安装/未启动守护时，由同程序 --restart-wait 帮手等待旧 PID 退出后拉起。
+    const QString exe = QCoreApplication::applicationFilePath();
+    const QString pid = QString::number(GetCurrentProcessId());
+    qint64 helperPid = 0;
+    const bool ok = QProcess::startDetached(exe, QStringList()
+                                                  << QStringLiteral("--restart-wait") << pid,
+                                            QCoreApplication::applicationDirPath(), &helperPid);
+    debugLogMain(QStringLiteral("restart fallback helper ok=%1 helperPid=%2")
+                     .arg(ok ? 1 : 0).arg(helperPid));
 #endif
     onQuit();
 }

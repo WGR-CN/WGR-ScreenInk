@@ -1,18 +1,16 @@
-# WGR — Writing Glass Realtime
+# LumaInk（原 WGR — Writing Glass Realtime）
 
-> 屏幕批注软件（类似 ICC-CE 的轻量替代）· 开发者：**WGR** · 许可证：GPL-3.0-or-later
+> 屏幕批注软件（原 WGR-ScreenInk，类似 ICC-CE 的轻量替代）· 开发者：**WGR** · 许可证：GPL-3.0-or-later
 
-WGR 是一款运行在 Windows 10 / 11 上的开源屏幕批注软件。它把 W G R 作为三个英文单词的首字母缩写：
-**W**riting **G**lass **R**ealtime —— “实时在玻璃上书写”。程序启动时必须阅读并同意《使用须知》，
-否则立即退出。
+LumaInk（前身 WGR — Writing Glass Realtime）是一款运行在 Windows 10 / 11 上的开源屏幕批注软件。v1.3 起品牌更名为 LumaInk，采用全新青蓝渐变应用图标，版本标识精简为 `LumaInk v1.3`；设置、配置键与仓库沿用原有兼容结构，原作者署名 WGR 保持不变。程序启动时必须阅读并同意《使用须知》，否则立即退出。
 
 ## 下载使用
 
 无需安装、无需配置环境：到 [Releases](https://github.com/WGR-CN/WGR-ScreenInk/releases) 下载最新版
-`WGR-ScreenInk-vX.Y.Z-portable.zip`，解压到任意目录后运行 `WGR.exe` 即可（Qt 运行库已随包附带）。
+`LumaInk-v1.3-portable.zip`，解压到任意目录后运行 `LumaInk.exe` 即可（Qt 运行库与 `LumaInkGuard.exe` 已随包附带）。
 首次启动弹出一次《使用须知》，同意后即可使用；退出请用**系统托盘右键菜单**。
 
-## 功能（V1.0）
+## 功能（v1.3）
 
 - **任意界面批注**：在全屏幕最顶层叠加透明批注层，可在 PPT、网页、视频等任何界面上书写。
 - **画笔 / 荧光笔 / 橡皮擦**：画笔支持颜色（7 种常用色 + 自定义）与粗细（1–20）；荧光笔为半透明高亮，
@@ -31,9 +29,10 @@ WGR 是一款运行在 Windows 10 / 11 上的开源屏幕批注软件。它把 W
 - **按页墨迹**：放映中每一页的笔迹独立保存——翻到下一页笔迹留在上一页，切回自动重现；
   退出放映自动全部清空。
 - **鼠标模式**：批注层对鼠标完全穿透，可正常操作其他程序；随时切回批注。
-- **系统托盘**：左键单击切换批注；右键菜单可收起/展开工具栏、开关开机自启、重新查看使用须知、退出。
-- **异常退出守护**：独立守护进程 `WGRGuard.exe` 随 WGR 启动；只有托盘右键菜单“退出 WGR”是正常退出，
-  崩溃、任务管理器强制结束、外部终止等非正常关闭会在约 0.5 秒后自动重新拉起 WGR；系统关机/注销时不再抢重启。
+- **系统托盘**：左键单击切换批注；右键菜单可收起/展开工具栏、开关开机自启、重新查看使用须知、**重启 LumaInk**、退出 LumaInk。
+- **异常退出守护**：独立守护进程 `LumaInkGuard.exe` 随 LumaInk 启动；只有托盘右键菜单“退出 LumaInk”是正常退出，
+  崩溃、任务管理器强制结束、外部终止等非正常关闭会自动重新拉起 LumaInk；托盘“重启 LumaInk”则由守护保持同一进程完成无缝重启；系统关机/注销时不再抢重启。
+- **深浅主题跟随系统**：默认开启，自动跟随 Windows 深浅色实时切换；可在设置中心“外观”或“...”菜单切换主题（手动切换会自动关闭跟随系统），也可随时重新开启。
 - **全局热键**：`Ctrl+Alt+D` 在任意程序中切换“批注 / 鼠标”模式。
 
 ### 快捷键
@@ -59,8 +58,8 @@ WGR 是一款运行在 Windows 10 / 11 上的开源屏幕批注软件。它把 W
 ## 目录结构
 
 ```
-WGR-ScreenInk/
-├── WGRScreenInk.pro     # qmake 工程文件
+LumaInk-dev/
+├── LumaInk.pro          # qmake 工程文件
 ├── src/
 │   ├── main.cpp         # 程序入口、应用图标
 │   ├── MainWindow.*     # 应用控制器：须知 -> 批注层 / 工具栏 / 托盘
@@ -71,9 +70,10 @@ WGR-ScreenInk/
 ├── test/
 │   └── slideshow_stub.* # 测试辅助：模拟 PowerPoint 放映窗口（不属于发布内容）
 ├── watchdog/
-│   ├── WGRGuard.cpp     # 独立守护进程源码（纯 Win32，无 Qt 依赖）
+│   ├── LumaInkGuard.cpp # 独立守护进程源码（纯 Win32，无 Qt 依赖）
 │   └── build_watchdog.ps1
-├── bin/WGR.exe          # 构建产物（同目录需同时部署 WGRGuard.exe）
+├── assets/lumaink.ico   # LumaInk 应用图标
+├── bin-m3/LumaInk.exe   # QML 现代界面构建产物（同目录部署 LumaInkGuard.exe）
 ├── LICENSE              # GPL-3.0 全文
 └── README.md
 ```
@@ -85,9 +85,9 @@ WGR-ScreenInk/
 ```powershell
 # 在项目根目录执行（路径按本机 Qt 安装位置调整）
 $env:PATH = "<Qt>\6.8.3\mingw_64\bin;<Qt>\Tools\mingw1310_64\bin;" + $env:PATH
-qmake WGRScreenInk.pro -spec win32-g++ "CONFIG+=release"
+qmake LumaInk.pro -spec win32-g++ "CONFIG+=release m3"
 mingw32-make -j8
-# 产物：bin\WGR.exe（首次分发前请用 windeployqt bin\WGR.exe 收集运行库）
+# 产物：bin-m3\LumaInk.exe（首次分发前请用 windeployqt bin-m3\LumaInk.exe 收集运行库）
 ```
 
 ## 路线图
@@ -97,6 +97,7 @@ mingw32-make -j8
 - [x] Office 放映适配（自动贴底 + 退出放映 + 置顶看门狗）
 - [x] 开机自启 + 启动即贴边 + 放映结束自动贴边 + 圆点光标
 - [x] PPT 放映按页保存墨迹（翻页保留 / 切回重现 / 退出清空）+ 液态玻璃翻页条
+- [x] LumaInk v1.3：品牌更名与新图标、版本标识精简、托盘重启、深浅主题跟随系统、外观页精简
 - [ ] 几何图形（直线、矩形、圆形、箭头）
 - [ ] 激光笔、墨迹自动淡出、截图保存
 - [ ] 全屏白板
@@ -106,3 +107,5 @@ mingw32-make -j8
 GNU General Public License v3.0 or later（GPL-3.0-or-later），全文见 [LICENSE](LICENSE)。
 
 Copyright © 2026 WGR
+
+
