@@ -55,7 +55,7 @@ Item {
                 WgrSettingRow {
                     objectName: "rowAutostart"
                     title: "开机自启"
-                    description: "登录 Windows 后自动启动 WGR"
+                    description: "登录 Windows 后自动启动 LumaInk"
                     control: WgrSwitch {
                         objectName: "switchAutostart"
                         checked: bridge.autostart

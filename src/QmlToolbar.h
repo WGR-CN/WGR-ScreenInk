@@ -109,6 +109,13 @@ private:
     void stopAnim();                        // 停止进行中的展开/收起动效
     void showHandlesAnimated();             // 两侧贴边箭头淡入
     void finishCollapse();                  // 收起动效完成后的最终状态
+    // 问题 2：弹层打开时，点击工具栏窗口外任意处关闭弹层（不吞点击）
+    void updateOutsideClickHook();          // 按弹层开合状态安装/卸载窗口外点击监听
+#ifdef Q_OS_WIN
+    static LRESULT CALLBACK outsideMouseHookProc(int nCode, WPARAM wParam, LPARAM lParam);
+    void *m_outsideHook = nullptr;          // HHOOK（WH_MOUSE_LL），弹层打开期间有效
+#endif
+    bool m_outsideAppFilter = false;        // qApp 事件过滤器：本应用其它窗口的点击/触控
 
     // ---- UI-4 玻璃生命周期 ----
     void startGlassWarmup();

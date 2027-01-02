@@ -865,6 +865,17 @@ bool Ui3SelfTest::testBrushPanel() {
     }
     capture(QStringLiteral("10_brush_wide_stroke.png"));
 
+    // 新行为（问题 2）：弹层打开时在批注层（工具栏窗口外）落笔/点击会同时关闭弹层，
+    // 上一步落笔后笔刷面板已收起；这里重新展开再验证面板内的模式切换。
+    auto reopenBrushPanel = [&]() {
+        if (m_bridge->popupOpen() == QLatin1String("brush")) return true;
+        const bool ok = openPopupByTip(QStringLiteral("笔刷设置"), QStringLiteral("brush"));
+        waitUntil([this] { return m_qt->height() == 284 && m_qt->glassRegions().size() == 2; }, 900);
+        pump(160);
+        return ok && m_bridge->popupOpen() == QLatin1String("brush");
+    };
+    reopenBrushPanel();
+
     // 通过笔刷模式块切到荧光笔
     QQuickItem *hlMode = findText(QStringLiteral("荧光笔"));
     const bool clickedHl = clickQuickItem(hlMode);
@@ -905,6 +916,9 @@ bool Ui3SelfTest::testBrushPanel() {
                 .arg(s.width).arg(expectedHl).arg(w2));
     }
     capture(QStringLiteral("12_highlighter_stroke.png"));
+
+    // 荧光笔落笔同样已关闭笔刷面板：重新展开后再切回画笔模式
+    reopenBrushPanel();
 
     // 切回画笔模式并关闭弹层
     QQuickItem *penMode = findText(QStringLiteral("画笔"));

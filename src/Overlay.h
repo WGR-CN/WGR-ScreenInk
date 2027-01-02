@@ -19,8 +19,15 @@ public:
     ~Overlay() override;
 
     // 清屏时旧墨迹的淡出透明度（供属性动画驱动）
+    // 低端设备优化：淡出逐帧只重绘旧墨迹包围盒区域，不再全屏 update()
     qreal inkOpacity() const { return m_inkOpacity; }
-    void setInkOpacity(qreal v) { m_inkOpacity = v; update(); }
+    void setInkOpacity(qreal v) {
+        m_inkOpacity = v;
+        if (!m_fadingBounds.isEmpty())
+            update(m_fadingBounds.toAlignedRect().adjusted(-2, -2, 2, 2));
+        else
+            update();
+    }
 
     void setTool(Tool t);
     Tool tool() const { return m_tool; }
@@ -137,6 +144,7 @@ private:
 
     QList<Stroke> m_strokes;
     QList<Stroke> m_fading;      // 清屏时正在淡出的旧墨迹
+    QRectF m_fadingBounds;       // m_fading 的总包围盒（淡出动画逐帧局部重绘范围）
     qreal m_inkOpacity = 1.0;
     QStack<Action> m_undo, m_redo;
 

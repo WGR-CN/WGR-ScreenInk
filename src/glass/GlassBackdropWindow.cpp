@@ -30,6 +30,71 @@ void diagLog(const QString &msg) {
     QTextStream(&f) << QDateTime::currentDateTime().toString("HH:mm:ss.zzz")
                     << "  [glass] " << msg << "\n";
 }
+
+// —— Win10 捕获排除适配 ——
+// WDA_EXCLUDEFROMCAPTURE（0x11）自 Windows 10 Version 2004（build 19041）起才受支持；
+// 在更早的 Win10 上设置该值的行为等同于 WDA_MONITOR，导致 DXGI Desktop Duplication
+// 捕获到玻璃窗口所在矩形时变成黑块/异常。Windows 10 1709（build 16299）起提供
+// WCA_EXCLUDED_FROM_DDA（24），可将窗口从 Desktop Duplication 中排除且不影响捕获内容。
+constexpr DWORD kWcaExcludedFromDda = 24;
+
+struct WgrWindowCompositionAttribData {
+    DWORD attrib;
+    PVOID pvData;
+    SIZE_T cbData;
+};
+using WgrSetWindowCompositionAttributeFn =
+    BOOL (WINAPI *)(HWND, WgrWindowCompositionAttribData *);
+
+struct WgrOsVersionInfo {
+    ULONG dwOSVersionInfoSize;
+    ULONG dwMajorVersion;
+    ULONG dwMinorVersion;
+    ULONG dwBuildNumber;
+    ULONG dwPlatformId;
+    WCHAR szCSDVersion[128];
+};
+
+quint32 windowsBuildNumber() {
+    static const quint32 build = []() -> quint32 {
+        HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        if (ntdll) {
+            using RtlGetVersionFn = LONG (WINAPI *)(WgrOsVersionInfo *);
+            auto fn = reinterpret_cast<RtlGetVersionFn>(
+                reinterpret_cast<void *>(GetProcAddress(ntdll, "RtlGetVersion")));
+            if (fn) {
+                WgrOsVersionInfo vi{};
+                vi.dwOSVersionInfoSize = sizeof(vi);
+                if (fn(&vi) == 0)
+                    return static_cast<quint32>(vi.dwBuildNumber);
+            }
+        }
+        return 0;
+    }();
+    return build;
+}
+
+bool setExcludedFromDda(HWND hwnd, bool excluded, DWORD *lastError) {
+    static WgrSetWindowCompositionAttributeFn fn = []() {
+        HMODULE user32 = GetModuleHandleW(L"user32.dll");
+        if (!user32) return static_cast<WgrSetWindowCompositionAttributeFn>(nullptr);
+        return reinterpret_cast<WgrSetWindowCompositionAttributeFn>(
+            reinterpret_cast<void *>(GetProcAddress(user32, "SetWindowCompositionAttribute")));
+    }();
+    if (!fn) {
+        if (lastError) *lastError = ERROR_CALL_NOT_IMPLEMENTED;
+        return false;
+    }
+    BOOL value = excluded ? TRUE : FALSE;
+    WgrWindowCompositionAttribData data{};
+    data.attrib = kWcaExcludedFromDda;
+    data.pvData = &value;
+    data.cbData = sizeof(value);
+    SetLastError(0);
+    const BOOL ok = fn(hwnd, &data);
+    if (lastError) *lastError = ok ? 0 : GetLastError();
+    return ok != FALSE;
+}
 }
 
 GlassBackdropWindow::GlassBackdropWindow(QWidget *parent)
@@ -179,19 +244,68 @@ void GlassBackdropWindow::alignToTargetNow() {
     syncFollowAndZOrder();
 }
 
+void GlassBackdropWindow::applyCaptureExclusion() {
+    if (!m_hwndSelf || !IsWindow(m_hwndSelf))
+        return;
+    const HWND hwnd = m_hwndSelf.load();
+    const quint32 build = windowsBuildNumber();
+    // WDA_EXCLUDEFROMCAPTURE 自 Win10 2004 (19041) 才受支持；
+    // 1709 (16299) 起用 WCA_EXCLUDED_FROM_DDA 从 DXGI Desktop Duplication 排除。
+    const bool wdaExcludeSupported = build >= 19041;
+    const bool wcaDdaSupported = build >= 16299;
+    bool ok = false;
+    DWORD gle = 0;
+    QString policy;
+
+    if (!m_captureExcluded) {
+        SetWindowDisplayAffinity(hwnd, WDA_NONE);
+        ok = true;
+        if (wcaDdaSupported)
+            ok = setExcludedFromDda(hwnd, false, &gle);
+        policy = QStringLiteral("disabled");
+    } else if (wdaExcludeSupported) {
+        SetLastError(0);
+        ok = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) != FALSE;
+        gle = ok ? 0 : GetLastError();
+        policy = QStringLiteral("WDA_EXCLUDEFROMCAPTURE");
+        if (!ok && wcaDdaSupported) {
+            // 极少数新系统上 WDA 失败时退回 DDA 排除，避免完全失去自捕获保护
+            SetWindowDisplayAffinity(hwnd, WDA_NONE);
+            ok = setExcludedFromDda(hwnd, true, &gle);
+            policy = QStringLiteral("WCA_EXCLUDED_FROM_DDA(fallback)");
+        }
+    } else if (wcaDdaSupported) {
+        // 先确保不处于 WDA_MONITOR 状态，再仅从 DXGI Desktop Duplication 排除玻璃窗口。
+        SetWindowDisplayAffinity(hwnd, WDA_NONE);
+        ok = setExcludedFromDda(hwnd, true, &gle);
+        policy = QStringLiteral("WCA_EXCLUDED_FROM_DDA");
+    } else {
+        policy = QStringLiteral("none-legacy");
+        ok = false;
+    }
+
+    static QString lastPolicyLog;
+    const QString logKey = QStringLiteral("%1|%2|%3|%4|%5")
+                               .arg(build).arg(m_captureExcluded).arg(policy)
+                               .arg(ok).arg(gle);
+    if (logKey != lastPolicyLog) {
+        lastPolicyLog = logKey;
+        diagLog(QStringLiteral("capture exclusion: build=%1 enabled=%2 policy=%3 ok=%4 gle=%5")
+                    .arg(build).arg(m_captureExcluded).arg(policy).arg(ok).arg(gle));
+    }
+    if (!ok) {
+        std::fprintf(stderr,
+                     "[GlassWindow] capture exclusion(%s) FAILED build=%u gle=%lu\n",
+                     qPrintable(policy), static_cast<unsigned>(build),
+                     static_cast<unsigned long>(gle));
+        std::fflush(stderr);
+    }
+}
+
 void GlassBackdropWindow::setCaptureExcluded(bool on) {
     m_captureExcluded = on;
-    if (m_hwndSelf && IsWindow(m_hwndSelf)) {
-        // 运行时可切换：探测与截图验证需要临时关闭排除
-        // 实测要求：不假定生效，记录返回值与错误码供探测程序判定
-        const BOOL ok = SetWindowDisplayAffinity(m_hwndSelf,
-                                                 on ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
-        if (!ok) {
-            std::fprintf(stderr, "[GlassWindow] SetWindowDisplayAffinity(%s) FAILED gle=%lu\n",
-                         on ? "WDA_EXCLUDEFROMCAPTURE" : "WDA_NONE", GetLastError());
-            std::fflush(stderr);
-        }
-    }
+    if (m_hwndSelf && IsWindow(m_hwndSelf))
+        applyCaptureExclusion();
 }
 
 void GlassBackdropWindow::applyNativeFlags() {
@@ -202,15 +316,7 @@ void GlassBackdropWindow::applyNativeFlags() {
     // （实测 WDA 过滤在 Qt 分层路径下依然有效，见 test/phase2 证据）
     SetWindowLongPtrW(m_hwndSelf, GWL_EXSTYLE,
                       ex | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
-    const BOOL ok = SetWindowDisplayAffinity(m_hwndSelf,
-                                             m_captureExcluded ? WDA_EXCLUDEFROMCAPTURE
-                                                               : WDA_NONE);
-    if (!ok) {
-        std::fprintf(stderr,
-                     "[GlassWindow] applyNativeFlags SetWindowDisplayAffinity FAILED gle=%lu\n",
-                     GetLastError());
-        std::fflush(stderr);
-    }
+    applyCaptureExclusion();
     m_flagsApplied = true;
 }
 
@@ -270,6 +376,7 @@ void GlassBackdropWindow::showEvent(QShowEvent *e) {
     }
     if (!m_flagsApplied)
         applyNativeFlags();
+    applyCaptureExclusion();
     if (m_hwndSelf && IsWindow(m_hwndSelf.load())) {
         if (m_hwndBelow && IsWindow(m_hwndBelow)) {
             SetWindowPos(m_hwndSelf.load(), m_hwndBelow, 0, 0, 0, 0,

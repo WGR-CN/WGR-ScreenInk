@@ -598,6 +598,7 @@ void Overlay::resetInk() {
     m_strokes.clear();
     bmpPoolReset(0);  // P4：重置释放全部单笔位图
     m_fading.clear();
+    m_fadingBounds = QRectF();
     m_undo.clear();
     m_redo.clear();
     m_current = Stroke();
@@ -632,6 +633,14 @@ void Overlay::fadeOutAll() {
 void Overlay::beginFade(const QList<Stroke> &ink) {
     if (ink.isEmpty()) return;
     m_fading = ink;   // 旧墨迹先保留用于淡出动画
+    // 低端设备优化：淡出动画 280ms 逐帧重绘只覆盖旧墨迹总包围盒（含笔宽 + AA 余量），
+    // 不再每帧全屏 update()（全屏透明窗口整屏重绘在低端机上是明显卡顿尖峰）
+    QRectF fb;
+    for (const Stroke &s : ink) {
+        const QRectF b = s.bounds();
+        fb = fb.isNull() ? b : fb.united(b);
+    }
+    m_fadingBounds = fb;
     // 过渡动画：墨迹在 280ms 内柔和淡出
     m_inkOpacity = 1.0;
     auto *anim = new QPropertyAnimation(this, "inkOpacity", this);
@@ -640,9 +649,11 @@ void Overlay::beginFade(const QList<Stroke> &ink) {
     anim->setEndValue(0.0);
     anim->setEasingCurve(QEasingCurve::OutCubic);
     connect(anim, &QPropertyAnimation::finished, this, [this] {
+        const QRect clearRect = m_fadingBounds.toAlignedRect().adjusted(-2, -2, 2, 2);
         m_fading.clear();
+        m_fadingBounds = QRectF();
         m_inkOpacity = 1.0;
-        update();
+        if (!clearRect.isEmpty()) update(clearRect); else update();
     });
     anim->start(QAbstractAnimation::DeleteWhenStopped);
 }

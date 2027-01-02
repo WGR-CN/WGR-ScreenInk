@@ -7,7 +7,8 @@
 //   - DPI / 多显示器：Qt6 进程为 Per-Monitor v2 感知，GetDC(NULL) 覆盖整个虚拟桌面，
 //     采样坐标一律使用物理像素（虚拟桌面坐标，副屏可为负值）；调用方负责把窗口
 //     几何换算成物理像素（GetWindowRect 在 Per-Monitor v2 下返回物理像素）；
-//   - 自身排除：依赖宿主窗口的 WDA_EXCLUDEFROMCAPTURE（由 GlassBackdropWindow 设置）。
+//   - 自身排除：由 GlassBackdropWindow 设置（Win10 2004+ 用 WDA_EXCLUDEFROMCAPTURE，
+//     Win10 1709+ 用 WCA_EXCLUDED_FROM_DDA 从 DXGI Desktop Duplication 排除）。
 //     该机制在 GDI BitBlt 路径下的实际效果只有三种可能：正确排除 / 黑块 / 自捕获递归，
 //     本类不做任何假定，只如实上报采样结果与耗时，由独立探测程序判定；
 //   - 输出 QImage(Format_RGB32) 深拷贝：GDI 32bpp DIB 内存布局 B,G,R,X 与

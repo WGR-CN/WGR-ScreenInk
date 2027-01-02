@@ -66,7 +66,10 @@ private:
     void *m_restartEvent = nullptr;      // Local\LumaInk.Restart.<pid>
 #endif
     quintptr findSlideshowWindow(); // 查找 PowerPoint 放映窗口句柄
-    void pinZOrder();           // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
+    // 按固定次序重申置顶：批注层 < 工具栏 < 箭头 < 翻页条
+    // force=false 为看门狗周期调用：非放映态降频（约 2s 一次），放映态保持 500ms
+    void pinZOrder(bool force = true);
+    int m_pinTick = 0;          // 看门狗降频计数（非放映态每 4 拍执行一次置顶重申）
     int m_debounceCount = 0;    // 放映状态防抖：连续 2 个检测周期一致才切换模式
     bool m_debounceDetect = false; // 防抖期间缓存的检测结果
 

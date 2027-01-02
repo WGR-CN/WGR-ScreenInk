@@ -24,6 +24,7 @@
 #include <QScreen>
 #include <QTextStream>
 #include <QTimer>
+#include <QTouchEvent>
 #include <QUrl>
 #include <QVariantMap>
 #include <functional>
@@ -34,6 +35,12 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#endif
+
+#ifdef Q_OS_WIN
+// 问题 2：WH_MOUSE_LL 钩子回调无上下文参数，用文件级单例指针指向当前工具栏实例
+// （应用内同一时刻仅一个 QmlToolbar；析构 / 卸载钩子时清空）。
+static QmlToolbar *g_outsideClickOwner = nullptr;
 #endif
 
 // Tool 枚举 <-> QML 语义编号映射
@@ -406,6 +413,8 @@ QmlToolbar::QmlToolbar(QWidget *parent)
     connect(m_bridge, &WgrBridge::popupChanged, this, &QmlToolbar::syncWindowGeometry);
     connect(m_bridge, &WgrBridge::collapsedChanged, this, &QmlToolbar::syncWindowGeometry);
     connect(m_bridge, &WgrBridge::slideshowChanged, this, &QmlToolbar::syncWindowGeometry);
+    // 问题 2：弹层开合时安装/卸载"点击窗口外任意处关闭弹层"监听
+    connect(m_bridge, &WgrBridge::popupChanged, this, [this] { updateOutsideClickHook(); });
 
     // ---- UI-4：GPU Liquid Glass 宿主接线 ----
     // 初始模式：环境变量 WGR_GLASS=auto|on|off 可覆盖（隔离测试用），
@@ -435,6 +444,18 @@ QmlToolbar::QmlToolbar(QWidget *parent)
 }
 
 QmlToolbar::~QmlToolbar() {
+    // 先撤掉全局点击监听与事件过滤器，避免析构期间回调触碰已销毁对象
+    if (m_outsideAppFilter && QCoreApplication::instance()) {
+        QCoreApplication::instance()->removeEventFilter(this);
+        m_outsideAppFilter = false;
+    }
+#ifdef Q_OS_WIN
+    if (m_outsideHook) {
+        UnhookWindowsHookEx(static_cast<HHOOK>(m_outsideHook));
+        m_outsideHook = nullptr;
+        if (g_outsideClickOwner == this) g_outsideClickOwner = nullptr;
+    }
+#endif
     stopAnim();
     if (m_glassWatch) m_glassWatch->stop();
     destroyGlassNow();
@@ -750,6 +771,15 @@ void QmlToolbar::syncWindowGeometry() {
         }
         stopAnim();
         setWindowOpacity(1.0);
+        if (m_collapsed) {
+            // 收起动效进行中根尺寸又变化（弹层高度动画收尾等）：stopAnim 不会触发
+            // finished，若不在此完成收起，窗口会停在“已收起但仍可见、箭头未显示”
+            // 的中间态。这里直接落位并完成收起。
+            setGeometry(target);
+            syncGlassPresentation();
+            finishCollapse();
+            return;
+        }
     }
     setGeometry(target);
     syncGlassPresentation();
@@ -761,7 +791,108 @@ bool QmlToolbar::eventFilter(QObject *watched, QEvent *e) {
         // 外层窗口同步为 view 尺寸，位置按 pill 视觉底缘锚点计算
         syncWindowGeometry();
     }
+    // 问题 2：弹层打开期间，本应用其它窗口（批注层 / 翻页条 / 收起箭头等）上的
+    // 点击或触控按下 → 关闭弹层（事件照常送达，不吞点击）。工具栏窗口内的点击
+    // 按屏幕坐标是否落在本窗口内区分；窗口内还要看是否落在可见面板（pill / 弹层）
+    // 矩形内，落在透明边距上同样视为“点击外部”。
+    if (m_outsideAppFilter && m_bridge && !m_bridge->popupOpen().isEmpty()) {
+        const QEvent::Type t = e->type();
+        if (t == QEvent::MouseButtonPress || t == QEvent::TouchBegin) {
+            QPointF gpos;
+            bool hasPos = false;
+            if (t == QEvent::MouseButtonPress) {
+                gpos = static_cast<QMouseEvent *>(e)->globalPosition();
+                hasPos = true;
+            } else {
+                auto *te = static_cast<QTouchEvent *>(e);
+                if (!te->points().isEmpty()) {
+                    gpos = te->points().first().globalPosition();
+                    hasPos = true;
+                }
+            }
+            bool outside = false;
+            if (hasPos) {
+                outside = !frameGeometry().contains(gpos.toPoint());
+                if (!outside && m_collapsed)
+                    outside = true;
+                if (!outside) {
+                    // 窗口内：落入任一可见面板矩形（m_glassRegions 即 QML 上报的
+                    // pill / 弹层逻辑矩形，坐标与 QWidget 逻辑坐标一致）则交给 QML，
+                    // 否则属于透明边距 → 关闭弹层。
+                    const QPointF local = QPointF(mapFromGlobal(gpos.toPoint()));
+                    bool inPanel = false;
+                    for (const GlassRegionLogical &r : m_glassRegions) {
+                        if (r.rect.contains(local)) { inPanel = true; break; }
+                    }
+                    if (!inPanel)
+                        outside = true;
+                }
+            }
+            if (outside) {
+                QMetaObject::invokeMethod(this, [this] {
+                    if (m_bridge) m_bridge->closePopup();
+                }, Qt::QueuedConnection);
+            }
+        }
+    }
     return QWidget::eventFilter(watched, e);
+}
+
+#ifdef Q_OS_WIN
+// 问题 2：低级鼠标钩子。弹层打开期间，点击落在工具栏窗口矩形之外（桌面 / 其他应用 /
+// PPT 等）即关闭弹层。钩子只观察不拦截（始终 CallNextHookEx），点击原样送达。
+LRESULT CALLBACK QmlToolbar::outsideMouseHookProc(int nCode, WPARAM wParam, LPARAM lParam) {
+    if (nCode == HC_ACTION && g_outsideClickOwner) {
+        const bool buttonDown = (wParam == WM_LBUTTONDOWN || wParam == WM_RBUTTONDOWN
+                                 || wParam == WM_MBUTTONDOWN);
+        if (buttonDown) {
+            const auto *ms = reinterpret_cast<const MSLLHOOKSTRUCT *>(lParam);
+            RECT r{};
+            HWND hwnd = reinterpret_cast<HWND>(g_outsideClickOwner->winId());
+            if (hwnd && GetWindowRect(hwnd, &r)) {
+                const bool inside = ms->pt.x >= r.left && ms->pt.x < r.right
+                                    && ms->pt.y >= r.top && ms->pt.y < r.bottom;
+                if (!inside) {
+                    QmlToolbar *owner = g_outsideClickOwner;
+                    // 钩子回调内不直接改 QML 状态：投递到事件循环处理
+                    QMetaObject::invokeMethod(owner, [owner] {
+                        if (owner->m_bridge) owner->m_bridge->closePopup();
+                    }, Qt::QueuedConnection);
+                }
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, nCode, wParam, lParam);
+}
+#endif
+
+void QmlToolbar::updateOutsideClickHook() {
+    const bool want = m_bridge && !m_bridge->popupOpen().isEmpty()
+                      && isVisible() && !m_collapsed;
+#ifdef Q_OS_WIN
+    if (want && !m_outsideHook) {
+        g_outsideClickOwner = this;
+        HHOOK h = SetWindowsHookExW(WH_MOUSE_LL, &QmlToolbar::outsideMouseHookProc,
+                                    GetModuleHandleW(nullptr), 0);
+        if (h)
+            m_outsideHook = static_cast<void *>(h);
+    } else if (!want && m_outsideHook) {
+        UnhookWindowsHookEx(static_cast<HHOOK>(m_outsideHook));
+        m_outsideHook = nullptr;
+        if (g_outsideClickOwner == this)
+            g_outsideClickOwner = nullptr;
+    }
+#endif
+    if (want && !m_outsideAppFilter) {
+        if (QCoreApplication::instance()) {
+            QCoreApplication::instance()->installEventFilter(this);
+            m_outsideAppFilter = true;
+        }
+    } else if (!want && m_outsideAppFilter) {
+        if (QCoreApplication::instance())
+            QCoreApplication::instance()->removeEventFilter(this);
+        m_outsideAppFilter = false;
+    }
 }
 
 void QmlToolbar::resizeEvent(QResizeEvent *e) {

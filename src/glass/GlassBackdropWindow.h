@@ -8,8 +8,10 @@
 //   - 原生窗口样式 WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
 //     （Qt 因 WA_TranslucentBackground 会自动补 WS_EX_LAYERED，实测不影响 WDA 生效）
 //     —— 鼠标穿透、点击/显示均不抢焦点、不进任务栏、不干扰桌面操作；
-//   - WDA_EXCLUDEFROMCAPTURE：避免 GDI 采样捕获自身。实测结论（Win11 23H2）：
-//     BitBlt 路径下 WDA 开/关行为差异显著且符合预期，生产采样路径无自捕获；
+//   - 捕获排除：Windows 10 2004+ 使用 WDA_EXCLUDEFROMCAPTURE；Windows 10 1709–19041
+//     之前使用 WCA_EXCLUDED_FROM_DDA 从 DXGI Desktop Duplication 排除玻璃窗口
+//     （早期 Win10 上 WDA_EXCLUDEFROMCAPTURE 会退化为 WDA_MONITOR 导致捕获黑块）。
+//     Win11 23H2 原 WDA 路径保持不变（实测 BitBlt 开/关行为符合预期，生产无自捕获）；
 //   - Z 序：跟随目标窗口正下方（有目标时），无目标 HWND_TOPMOST 兜底；
 //     目标矩形与自身高度未变化时跳过 SetWindowPos（降低 DWM 干扰），每 60 帧重申一次 Z 序；
 //   - 采样架构（性能关键）：BitBlt 与 DWM 合成同步，GUI 线程直采会阻塞渲染帧
@@ -73,7 +75,7 @@ public:
     HWND nativeHwnd() const { return m_hwndSelf.load(); }   // 宿主做 Z 序联动 / WDA 探测用
     void reassertFollow();                 // 强制下一帧重新断言位置与 Z 序（层级看门狗联动）
     void alignToTargetNow();               // 立即按当前跟随模式对齐位置与 Z 序（宿主窗口动效逐帧同步用）
-    void setCaptureExcluded(bool on);      // WDA_EXCLUDEFROMCAPTURE 开关（探测/截图验证用）
+    void setCaptureExcluded(bool on);      // 捕获排除开关（探测/截图验证用；Win10 自动选 WDA/WCA）
     bool captureExcluded() const { return m_captureExcluded; }
     GlassRenderer &renderer() { return m_renderer; }
     BackdropSource::Stats backdropStats() const;   // 采样统计快照（互斥拷贝）
@@ -122,6 +124,7 @@ protected:
 
 private:
     void applyNativeFlags();
+    void applyCaptureExclusion();  // 按 Windows 构建号选择 WDA_EXCLUDEFROMCAPTURE 或 WCA_EXCLUDED_FROM_DDA
     void sampleFrame();
     void onCaptureReady();        // 捕获线程新帧到达 → GUI 立即消费并呈现（与 BitBlt 错峰）
     void scheduleNextTick();

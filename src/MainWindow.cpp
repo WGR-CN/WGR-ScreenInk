@@ -944,8 +944,15 @@ void MainWindow::refocusOverlay() {
 
 // 统一的置顶顺序：批注层压在 TOPMOST 组最底，工具栏 > 边缘箭头 > 翻页条依次在上，
 // 任何时刻都不会出现"翻页条把批注栏压下去"或反之的相互遮挡
-void MainWindow::pinZOrder() {
+void MainWindow::pinZOrder(bool force) {
 #ifdef Q_OS_WIN
+    // 低端设备优化：非放映态下 500ms 看门狗的置顶重申降频为每 4 拍一次（约 2s）。
+    // 每次重申包含 overlay + toolbar + 两侧箭头 + 两侧翻页条的多条 SetWindowPos
+    // 以及玻璃窗口 reassertFollow/alignToTargetNow 强制重对齐，普通书写模式下
+    // 每 500ms 无条件重排顶层窗口是周期性微卡顿来源；放映态（与 TOPMOST 放映窗口
+    // 竞争）保持 500ms 节奏；用户操作触发的强制调用（force=true）不受限。
+    if (!force && !m_slideshow && (++m_pinTick % 4) != 1)
+        return;
     if (m_overlay) {
         SetWindowPos(reinterpret_cast<HWND>(m_overlay->winId()), HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -992,7 +999,7 @@ void MainWindow::checkSlideshow() {
     // 若当前已经在放映模式中，保持手动“退出放映”可用（页码轮询按当前状态维持）。
     if (!m_slideshowAuto) {
         if (m_poller) m_poller->active.store(m_slideshow);
-        pinZOrder();
+        pinZOrder(false);
         return;
     }
     m_showHwnd = findSlideshowWindow();
@@ -1010,11 +1017,11 @@ void MainWindow::checkSlideshow() {
         if (present != m_debounceDetect) {
             m_debounceDetect = present;
             m_debounceCount = 1;
-            pinZOrder();
+            pinZOrder(false);
             return;
         }
         if (++m_debounceCount < 2) {
-            pinZOrder();
+            pinZOrder(false);
             return;
         }
         m_debounceCount = 0;
@@ -1037,7 +1044,7 @@ void MainWindow::checkSlideshow() {
     if (m_poller) m_poller->active.store(present);
     // 置顶看门狗：放映窗口等 TOPMOST 窗口创建得更晚会盖住批注层/工具栏，
     // 每 500ms 按固定次序重申置顶，保证批注层、工具栏、翻页条同时可见可用
-    pinZOrder();
+    pinZOrder(false);
 #endif
 }
 
